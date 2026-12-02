@@ -27,8 +27,15 @@ Terraform infers the official provider from the type name.
 | `github_enterprise_team_organizations` | The complete organization assignment set | `enterprise_slug:team_id` |
 | `github_enterprise_cost_center` (from v0.2.0) | One cost center; destroy archives it | `enterprise_slug:cost_center_id` |
 | `github_enterprise_cost_center_resources` (from v0.2.0) | The complete cost-center assignment set across all supported categories | `enterprise_slug:cost_center_id` |
+| `github_enterprise_cost_center_users` | Only the user assignments of one cost center; organizations, repositories and teams are never read or touched | `enterprise_slug:cost_center_id` |
 | `github_enterprise_budget` (from v0.6.0) | One spending budget; destroy removes the cap, and spend already incurred stays billed | `enterprise_slug:budget_id` |
 | `github_enterprise_secret_scanning_custom_pattern` | One enterprise secret scanning custom pattern; destroy deletes it and resolves its alerts by default | `enterprise_slug:pattern_id` |
+
+To move an existing cost center from `cost_center_resources` to
+`cost_center_users`, import the users first, then remove the full-set resource
+from state and configuration. Destroying `cost_center_resources` deletes every
+assignment category of the cost center, including organizations, repositories
+and teams.
 
 Read-only data sources are `github_enterprise_team`, `github_enterprise_teams`,
 `github_enterprise_team_membership`, `github_enterprise_team_organizations`,
