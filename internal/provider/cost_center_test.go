@@ -748,3 +748,248 @@ func TestCostCenterLiveGuardRefusesBaselineDelete(t *testing.T) {
 		t.Fatalf("delegate: %v %v", resp.Diagnostics, api.writeLog())
 	}
 }
+
+// --- github_enterprise_cost_center_users: authoritative over users only. ---
+
+func ccUsersConfig(base, id, usersHCL string) string {
+	return ccProvider(base) + fmt.Sprintf("resource \"github_enterprise_cost_center_users\" \"test\" {\n  provider = github-enterprise\n  cost_center_id = %q\n%s\n}\n", id, usersHCL)
+}
+
+func ccUsersResourceFor(t *testing.T, base string) *costCenterUsersResource {
+	t.Helper()
+	c, err := client.New(base, "mock-token", client.DefaultAPIVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &costCenterUsersResource{configuredResource{client: c}}
+}
+func ccUsersAssignState(t *testing.T, r *costCenterUsersResource, users ...string) (tfsdk.State, costCenterUsersModel) {
+	t.Helper()
+	ctx := context.Background()
+	var sr resource.SchemaResponse
+	r.Schema(ctx, resource.SchemaRequest{}, &sr)
+	m := costCenterUsersModel{ID: types.StringValue("acme:mine"), Enterprise: types.StringValue("acme"), CostCenterID: types.StringValue("mine")}
+	if ds := m.setObserved(ctx, users); ds.HasError() {
+		t.Fatal(ds)
+	}
+	s := tfsdk.State{Schema: sr.Schema}
+	if ds := s.Set(ctx, &m); ds.HasError() {
+		t.Fatal(ds)
+	}
+	return s, m
+}
+func stateUserNames(t *testing.T, s tfsdk.State) []string {
+	t.Helper()
+	var m costCenterUsersModel
+	if ds := s.Get(context.Background(), &m); ds.HasError() {
+		t.Fatal(ds)
+	}
+	var u []string
+	m.Users.ElementsAs(context.Background(), &u, false)
+	return u
+}
+func updateUsersTo(t *testing.T, r *costCenterUsersResource, old tfsdk.State, om costCenterUsersModel, users ...string) *resource.UpdateResponse {
+	t.Helper()
+	ctx := context.Background()
+	planned := om
+	planned.Users, _ = types.SetValueFrom(ctx, types.StringType, users)
+	ps := tfsdk.State{Schema: old.Schema}
+	ps.Set(ctx, &planned)
+	resp := &resource.UpdateResponse{State: old}
+	r.Update(ctx, resource.UpdateRequest{Plan: tfsdk.Plan{Schema: old.Schema, Raw: ps.Raw}, State: old}, resp)
+	return resp
+}
+
+// The cost center is seeded with Org, Repo and Team only: every write must
+// carry users alone, and destroy must leave the other categories untouched.
+func TestTerraformCostCenterUsersLifecycle(t *testing.T) {
+	requireTerraform(t)
+	api, base := newCCAPI(t)
+	api.seed("mine", "Mine", res("Org", "o1"), res("Repo", "r1"), res("Team", "t1"))
+	const addr = "github_enterprise_cost_center_users.test"
+	cfg := func(users string) string { return ccUsersConfig(base, "mine", users) }
+	tfresource.UnitTest(t, tfresource.TestCase{ProtoV6ProviderFactories: factories, CheckDestroy: func(*terraform.State) error {
+		if got := api.held("mine"); len(got) != 3 || got[0] != "Org:o1" || got[1] != "Repo:r1" || got[2] != "Team:t1" {
+			return fmt.Errorf("destroy touched other categories: %v", got)
+		}
+		w := api.writeLog()
+		if len(w) != 5 || w[4] != `DELETE mine resource {"users":["alice","dave"]}` {
+			return fmt.Errorf("destroy writes: %v", w)
+		}
+		return nil
+	}, Steps: []tfresource.TestStep{
+		{Config: cfg(`  users = ["alice","bob"]`), Check: tfresource.ComposeTestCheckFunc(
+			tfresource.TestCheckResourceAttr(addr, "users.#", "2"), // two users across two read pages
+			tfresource.TestCheckResourceAttr(addr, "id", "acme:mine"),
+			func(*terraform.State) error {
+				w := api.writeLog()
+				if len(w) != 1 || w[0] != `POST mine resource {"users":["alice","bob"]}` { // no other key is sent
+					return fmt.Errorf("writes: %v", w)
+				}
+				return nil
+			})},
+		{ResourceName: addr, ImportState: true, ImportStateVerify: true},
+		// Update: remove delta first, then add delta, users only.
+		{Config: cfg(`  users = ["alice","dave"]`), Check: func(*terraform.State) error {
+			w := api.writeLog()[1:]
+			if len(w) != 2 || w[0] != `DELETE mine resource {"users":["bob"]}` || w[1] != `POST mine resource {"users":["dave"]}` {
+				return fmt.Errorf("update writes: %v", w)
+			}
+			return nil
+		}},
+		// Out-of-band user is reconciled away.
+		{Config: cfg(`  users = ["alice","dave"]`), PreConfig: func() {
+			api.mu.Lock()
+			api.centers["mine"].res = append(api.centers["mine"].res, res("User", "intruder"))
+			api.mu.Unlock()
+		}, Check: func(*terraform.State) error {
+			if got := api.writeLog()[3:]; len(got) != 1 || got[0] != `DELETE mine resource {"users":["intruder"]}` {
+				return fmt.Errorf("drift writes: %v", got)
+			}
+			return nil
+		}},
+		// A no-op apply writes nothing.
+		{Config: cfg(`  users = ["alice","dave"]`), Check: func(*terraform.State) error {
+			if got := api.writeLog()[4:]; len(got) != 0 {
+				return fmt.Errorf("no-op wrote: %v", got)
+			}
+			return nil
+		}},
+	}})
+}
+
+func TestTerraformCostCenterUsersCreateRefusesExisting(t *testing.T) {
+	requireTerraform(t)
+	api, base := newCCAPI(t)
+	api.seed("mine", "Mine", res("User", "existing"), res("Org", "o1"))
+	tfresource.UnitTest(t, tfresource.TestCase{ProtoV6ProviderFactories: factories, Steps: []tfresource.TestStep{
+		{Config: ccUsersConfig(base, "mine", `  users = ["x"]`), ExpectError: regexp.MustCompile("Existing cost center user assignments")},
+	}})
+	if w := api.writeLog(); len(w) != 0 {
+		t.Fatalf("writes before refusing: %v", w)
+	}
+	if got := api.held("mine"); len(got) != 2 {
+		t.Fatalf("existing assignments changed: %v", got)
+	}
+}
+
+func TestTerraformCostCenterUsersConflictsAcrossCenters(t *testing.T) {
+	requireTerraform(t)
+	api, base := newCCAPI(t)
+	api.seed("mine", "Mine")
+	api.seed("theirs", "Theirs", res("User", "taken"))
+	tfresource.UnitTest(t, tfresource.TestCase{ProtoV6ProviderFactories: factories, Steps: []tfresource.TestStep{
+		{Config: ccUsersConfig(base, "mine", `  users = ["taken"]`), ExpectError: regexp.MustCompile("already assigned to cost center")},
+	}})
+	if w := api.writeLog(); len(w) != 0 {
+		t.Fatalf("writes before refusing: %v", w)
+	}
+}
+
+// An omitted users argument plans the empty set, so creating it writes nothing
+// and a second identical apply stays a no-op.
+func TestTerraformCostCenterUsersOmittedIsEmpty(t *testing.T) {
+	requireTerraform(t)
+	api, base := newCCAPI(t)
+	api.seed("mine", "Mine", res("Org", "o1"))
+	cfg := ccUsersConfig(base, "mine", "")
+	checkNoWrites := func(*terraform.State) error {
+		if w := api.writeLog(); len(w) != 0 {
+			return fmt.Errorf("writes: %v", w)
+		}
+		return nil
+	}
+	tfresource.UnitTest(t, tfresource.TestCase{ProtoV6ProviderFactories: factories, Steps: []tfresource.TestStep{
+		{Config: cfg, Check: tfresource.ComposeTestCheckFunc(
+			tfresource.TestCheckResourceAttr("github_enterprise_cost_center_users.test", "users.#", "0"), checkNoWrites)},
+		{Config: cfg, Check: checkNoWrites},
+	}})
+}
+
+// A failure after the add committed keeps the identity and refreshes state to
+// the membership GitHub actually holds.
+func TestCostCenterUsersFailAfterCommitKeepsState(t *testing.T) {
+	api, base := newCCAPI(t)
+	api.seed("mine", "Mine", res("User", "old"), res("Org", "o1"))
+	api.failAfterCommit = "POST /resource"
+	r := ccUsersResourceFor(t, base)
+	st, m := ccUsersAssignState(t, r, "old")
+	resp := updateUsersTo(t, r, st, m, "new")
+	if !resp.Diagnostics.HasError() {
+		t.Fatal("expected an error")
+	}
+	if got := stateUserNames(t, resp.State); len(got) != 1 || got[0] != "new" {
+		t.Fatalf("state users %v: %v", got, resp.Diagnostics)
+	}
+	if resp.State.Raw.IsNull() {
+		t.Fatal("resource identity lost")
+	}
+	if got := api.held("mine"); len(got) != 2 || got[0] != "Org:o1" || got[1] != "User:new" {
+		t.Fatalf("held %v", got)
+	}
+}
+
+// Read maps only the User category: Org, Repo, Team and unknown types are
+// ignored instead of failing the read or entering state.
+func TestCostCenterUsersReadIgnoresOtherTypes(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		setup   func(*ccAPI)
+		removed bool
+		failed  bool
+		users   []string
+	}{
+		"other types": {func(a *ccAPI) {
+			a.seed("mine", "Mine", res("Widget", "w"), res("Org", "o1"), res("Repo", "o/r"), res("Team", "t1"), res("User", "a"))
+		}, false, false, []string{"a"}},
+		"missing":    {func(*ccAPI) {}, true, false, nil},
+		"archived":   {func(a *ccAPI) { a.seed("mine", "Mine").state = "deleted" }, true, false, nil},
+		"blank name": {func(a *ccAPI) { a.seed("mine", "Mine", res("Org", "o1"), res("User", " ")) }, false, true, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, base := newCCAPI(t)
+			tc.setup(api)
+			r := ccUsersResourceFor(t, base)
+			st, _ := ccUsersAssignState(t, r, "old")
+			resp := resource.ReadResponse{State: st}
+			r.Read(ctx, resource.ReadRequest{State: st}, &resp)
+			if resp.State.Raw.IsNull() != tc.removed || resp.Diagnostics.HasError() != tc.failed {
+				t.Fatalf("removed=%v diagnostics=%v", resp.State.Raw.IsNull(), resp.Diagnostics)
+			}
+			if tc.failed {
+				if !resp.State.Raw.Equal(st.Raw) {
+					t.Fatal("state modified by a failed read")
+				}
+				return
+			}
+			if !tc.removed {
+				if got := stateUserNames(t, resp.State); len(got) != len(tc.users) || (len(got) > 0 && got[0] != tc.users[0]) {
+					t.Fatalf("users %v want %v", got, tc.users)
+				}
+			}
+		})
+	}
+}
+
+// Destroy removes the observed users and leaves every other category in place.
+func TestCostCenterUsersDeleteRemovesOnlyUsers(t *testing.T) {
+	api, base := newCCAPI(t)
+	api.seed("mine", "Mine", res("Org", "o1"), res("Repo", "o/r"), res("User", "a"), res("Team", "t1"))
+	api.seed("other", "Other", res("User", "b"))
+	r := ccUsersResourceFor(t, base)
+	st, _ := ccUsersAssignState(t, r, "a")
+	resp := resource.DeleteResponse{State: st}
+	r.Delete(context.Background(), resource.DeleteRequest{State: st}, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Fatalf("%v", resp.Diagnostics)
+	}
+	if got, want := strings.Join(api.held("mine"), ","), "Org:o1,Repo:o/r,Team:t1"; got != want {
+		t.Fatalf("held %q want %q", got, want)
+	}
+	if got := api.held("other"); len(got) != 1 || got[0] != "User:b" {
+		t.Fatalf("another cost center changed: %v", got)
+	}
+	if w := api.writeLog(); len(w) != 1 || w[0] != `DELETE mine resource {"users":["a"]}` {
+		t.Fatalf("writes %v", w)
+	}
+}

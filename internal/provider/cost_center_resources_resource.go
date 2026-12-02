@@ -115,35 +115,36 @@ func planChange(current, desired client.CostCenterAssignments) (add, remove clie
 	return add, remove, nil
 }
 
-// preflight refuses to add a name that any other active cost center holds, so
-// GitHub never silently reassigns billing. It needs enterprise-wide visibility.
-func (r *costCenterResourcesResource) preflight(ctx context.Context, enterprise, self string, add client.CostCenterAssignments) error {
+// preflightAssignments refuses to add a name that any other active cost center
+// holds, so GitHub never silently reassigns billing. It needs enterprise-wide
+// visibility.
+func preflightAssignments(ctx context.Context, c *client.Client, enterprise, self string, add client.CostCenterAssignments) error {
 	if emptyAssignments(add) {
 		return nil
 	}
-	centers, err := r.client.CostCenters(ctx, enterprise, "active")
+	centers, err := c.CostCenters(ctx, enterprise, "active")
 	if err != nil {
 		return fmt.Errorf("list cost centers for conflict check: %w", err)
 	}
-	for _, c := range centers {
-		if c.ID == self {
+	for _, cc := range centers {
+		if cc.ID == self {
 			continue
 		}
 		// Any detail error (even 404 for a listed center) fails closed: its holdings are unverified.
-		full, err := r.client.CostCenter(ctx, enterprise, c.ID)
+		full, err := c.CostCenter(ctx, enterprise, cc.ID)
 		if err != nil {
-			return fmt.Errorf("inspect cost center %s for conflict check (nothing was changed): %w", c.ID, err)
+			return fmt.Errorf("inspect cost center %s for conflict check (nothing was changed): %w", cc.ID, err)
 		}
 		held, err := assignmentsOf(full) // rejects unknown types and blank names
 		if err != nil {
-			return fmt.Errorf("conflict check cannot trust cost center %s (nothing was changed): %w", c.ID, err)
+			return fmt.Errorf("conflict check cannot trust cost center %s (nothing was changed): %w", cc.ID, err)
 		}
 		hs := slots(&held)
 		for i, s := range slots(&add) {
 			for _, n := range *s.names {
 				for _, h := range *hs[i].names {
 					if strings.EqualFold(n, h) {
-						return fmt.Errorf("%s %q is already assigned to cost center %s; remove it there first (nothing was changed)", s.attr, n, c.ID)
+						return fmt.Errorf("%s %q is already assigned to cost center %s; remove it there first (nothing was changed)", s.attr, n, cc.ID)
 					}
 				}
 			}
@@ -177,14 +178,14 @@ func (r *costCenterResourcesResource) refresh(ctx context.Context, m *costCenter
 	return !set.HasError()
 }
 
-func (r *costCenterResourcesResource) write(ctx context.Context, enterprise, id string, remove, add client.CostCenterAssignments) error {
+func writeAssignments(ctx context.Context, c *client.Client, enterprise, id string, remove, add client.CostCenterAssignments) error {
 	if !emptyAssignments(remove) {
-		if err := r.client.RemoveCostCenterResources(ctx, enterprise, id, remove); err != nil {
+		if err := c.RemoveCostCenterResources(ctx, enterprise, id, remove); err != nil {
 			return fmt.Errorf("remove cost center resources: %w", err)
 		}
 	}
 	if !emptyAssignments(add) {
-		moved, err := r.client.AddCostCenterResources(ctx, enterprise, id, add)
+		moved, err := c.AddCostCenterResources(ctx, enterprise, id, add)
 		if err != nil {
 			return fmt.Errorf("add cost center resources: %w", err)
 		}
@@ -235,7 +236,7 @@ func (r *costCenterResourcesResource) Schema(_ context.Context, _ resource.Schem
 	set := func(what string) schema.SetAttribute {
 		return schema.SetAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: setdefault.StaticValue(types.SetValueMust(types.StringType, []attr.Value{})), Validators: []validator.Set{setRule{}}, MarkdownDescription: what + " Names are opaque identifiers exactly as GitHub reports them; this provider does not check their format. Omitting the argument means none."}
 	}
-	resp.Schema = schema.Schema{MarkdownDescription: "Exclusively owns the **entire** assignment set of one cost center (users, organizations, repositories and enterprise teams). Anything not listed is removed, and **destroying this resource removes every assignment** of the cost center. Use one instance per cost center. Creation refuses a cost center that already has assignments: import it first (`terraform import ... enterprise_slug:cost_center_id`) so nothing is adopted implicitly. Before adding resources the provider lists all active cost centers and refuses any resource already held by another one instead of silently reassigning its billing; this check needs enterprise-wide visibility (an enterprise owner or billing manager token), because organization-owner tokens may see only part of the enterprise. Concurrent changes outside Terraform cannot be made atomic. Read maps GitHub types User, Org, Repo and Team to users, organizations, repositories and enterprise_teams; any other type or a blank name makes read fail without changing state.", Attributes: map[string]schema.Attribute{
+	resp.Schema = schema.Schema{MarkdownDescription: "Exclusively owns the **entire** assignment set of one cost center (users, organizations, repositories and enterprise teams). Anything not listed is removed, and **destroying this resource removes every assignment** of the cost center. To manage only the user assignments, use `github_enterprise_cost_center_users` instead; never bind both resources to the same cost center. Use one instance per cost center. Creation refuses a cost center that already has assignments: import it first (`terraform import ... enterprise_slug:cost_center_id`) so nothing is adopted implicitly. Before adding resources the provider lists all active cost centers and refuses any resource already held by another one instead of silently reassigning its billing; this check needs enterprise-wide visibility (an enterprise owner or billing manager token), because organization-owner tokens may see only part of the enterprise. Concurrent changes outside Terraform cannot be made atomic. Read maps GitHub types User, Org, Repo and Team to users, organizations, repositories and enterprise_teams; any other type or a blank name makes read fail without changing state.", Attributes: map[string]schema.Attribute{
 		"id":               schema.StringAttribute{Computed: true, MarkdownDescription: "Stable identity: enterprise_slug:cost_center_id.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 		"enterprise_slug":  schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Enterprise account slug. Defaults to the provider-level enterprise_slug. Changing it replaces the resource.", Validators: []validator.String{enterpriseRule()}, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
 		"cost_center_id":   schema.StringAttribute{Required: true, MarkdownDescription: "Opaque ID of the cost center. Changing it replaces the resource.", Validators: []validator.String{costCenterIDRule()}, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
@@ -269,13 +270,13 @@ func (r *costCenterResourcesResource) Create(ctx context.Context, req resource.C
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.preflight(ctx, ent, id, want); err != nil {
+	if err := preflightAssignments(ctx, r.client, ent, id, want); err != nil {
 		resp.Diagnostics.AddError("Cost center assignment conflict", err.Error())
 		return
 	}
 	data.ID = types.StringValue(joinID(ent, id))
 	resp.Diagnostics.Append(data.setObserved(ctx, current)...) // verified-empty baseline, never the plan
-	if err := r.write(ctx, ent, id, client.CostCenterAssignments{}, want); err != nil {
+	if err := writeAssignments(ctx, r.client, ent, id, client.CostCenterAssignments{}, want); err != nil {
 		resp.Diagnostics.AddError("Assign cost center resources", err.Error())
 		r.refresh(ctx, &data, &resp.Diagnostics)
 		resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
@@ -322,13 +323,13 @@ func (r *costCenterResourcesResource) Update(ctx context.Context, req resource.U
 	}
 	add, remove, err := planChange(current, want)
 	if err == nil {
-		err = r.preflight(ctx, ent, id, add) // before any removal
+		err = preflightAssignments(ctx, r.client, ent, id, add) // before any removal
 	}
 	if err != nil {
 		resp.Diagnostics.AddError("Cost center assignment conflict", err.Error())
 		return
 	}
-	if err := r.write(ctx, ent, id, remove, add); err != nil {
+	if err := writeAssignments(ctx, r.client, ent, id, remove, add); err != nil {
 		resp.Diagnostics.AddError("Update cost center resources", err.Error())
 		if r.refresh(ctx, &old, &resp.Diagnostics) {
 			resp.Diagnostics.Append(resp.State.Set(ctx, &old)...)

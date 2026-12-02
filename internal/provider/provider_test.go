@@ -39,7 +39,7 @@ func TestProviderSchema(t *testing.T) {
 			t.Fatalf("%s: %s", d.Summary, d.Detail)
 		}
 	}
-	if len(r.ResourceSchemas) != 7 || len(r.DataSourceSchemas) != 14 {
+	if len(r.ResourceSchemas) != 8 || len(r.DataSourceSchemas) != 14 {
 		t.Fatalf("resources=%d data sources=%d", len(r.ResourceSchemas), len(r.DataSourceSchemas))
 	}
 }
