@@ -166,7 +166,9 @@ remain — inspect the enterprise and resolve it manually rather than guessing.
 All three team suites passed against `api.github.com` on 2026-10-19 using a classic PAT
 and API version `2026-03-10`. `TestAccSCIM` passed read-only against `api.github.com`
 on 2026-10-30 using a classic PAT, exercising single-object lookups and `id eq` filtered
-lists only. Both cost-center suites passed against `api.github.com` on 2026-10-30 using
+lists only. `TestAccSCIM` passed read-only again on 2026-12-02, and a local Terraform
+run with a development override read `family_name` from a real SCIM `name.familyName`
+with nothing created or changed. Both cost-center suites passed against `api.github.com` on 2026-10-30 using
 a classic PAT: create, read, rename, import, resource assignment and archival on the
 test-created center. Live coexistence with `integrations/github` 6.13.0 was verified on 2026-10-23
 through `examples/complete`. The budget data sources were exercised read-only against
