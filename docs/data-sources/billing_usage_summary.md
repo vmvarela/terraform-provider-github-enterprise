@@ -26,7 +26,7 @@ data "github_enterprise_billing_usage_summary" "actions" {
 
 | Attribute | Type | Requirement | Description |
 | --- | --- | --- | --- |
-| `cost_center_id` | `String` | Optional | Cost center to aggregate. Without it the summary covers all cost centers. |
+| `cost_center_id` | `String` | Optional | Cost center to aggregate. Without it the summary covers all cost centers; `none` targets usage not assigned to any cost center. |
 | `day` | `String` | Optional | Day of the month to aggregate, `1` to `31`. Omitted, GitHub applies its default day. |
 | `enterprise_slug` | `String` | Optional | Enterprise account slug. Defaults to the provider-level enterprise_slug. |
 | `id` | `String` | Read-only | Deterministic query identity: enterprise_slug:billing_usage_summary, plus the escaped filters when set. |

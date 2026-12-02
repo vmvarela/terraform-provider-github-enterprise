@@ -142,13 +142,13 @@ func (d *billingUsageDataSource) Metadata(_ context.Context, _ datasource.Metada
 	resp.TypeName = resourceTypePrefix + "_billing_usage"
 }
 func (d *billingUsageDataSource) Schema(_ context.Context, _ datasource.SchemaRequest, resp *datasource.SchemaResponse) {
-	resp.Schema = schema.Schema{MarkdownDescription: "Reads the itemized billing usage report, one row per day, product and SKU. Read-only: it never creates or changes anything. Omitted period filters follow GitHub's defaults, so the covered period is whatever GitHub decides; set `year`, `month` and `day` explicitly when it must stay stable. Without `cost_center_id` GitHub returns only usage not assigned to a cost center; pass `none` to say so explicitly. Requires the enhanced billing platform; only the past 24 months are available.", Attributes: map[string]schema.Attribute{
+	resp.Schema = schema.Schema{MarkdownDescription: "Reads the itemized billing usage report, one row per day, product and SKU. Read-only: it never creates or changes anything. Omitted period filters follow GitHub's defaults; set `year`, `month` and `day` explicitly when the period must stay stable. Without `cost_center_id` GitHub returns only usage not assigned to a cost center. Requires the enhanced billing platform.", Attributes: map[string]schema.Attribute{
 		"id":              schema.StringAttribute{Computed: true, MarkdownDescription: "Deterministic query identity: enterprise_slug:billing_usage, plus the escaped filters when set."},
 		"enterprise_slug": enterpriseDataAttribute(),
 		"year":            schema.StringAttribute{Optional: true, MarkdownDescription: "Calendar year to report on. Omitted means the current year.", Validators: []validator.String{patternRule(`^\d{4}$`, "Use a four-digit year, for example 2026.")}},
 		"month":           schema.StringAttribute{Optional: true, MarkdownDescription: "Month to report on, `1` to `12`. Omitted, GitHub applies its default month; set it with `year` for a stable period.", Validators: []validator.String{patternRule(`^(?:[1-9]|1[0-2])$`, "Use a month from 1 to 12, without a leading zero.")}},
 		"day":             schema.StringAttribute{Optional: true, MarkdownDescription: "Day of the month to report on, `1` to `31`. Omitted, GitHub applies its default day; set it with `year` and `month` for a stable period.", Validators: []validator.String{patternRule(`^(?:[1-9]|[12][0-9]|3[01])$`, "Use a day from 1 to 31, without a leading zero.")}},
-		"cost_center_id":  schema.StringAttribute{Optional: true, MarkdownDescription: "Cost center to report on. Without it GitHub returns only usage not assigned to a cost center; pass `none` to say so explicitly."},
+		"cost_center_id":  schema.StringAttribute{Optional: true, MarkdownDescription: "Cost center to report on. Without it GitHub returns only usage not assigned to a cost center.", Validators: []validator.String{nameRule()}},
 		"usage_items":     schema.ListNestedAttribute{Computed: true, MarkdownDescription: "Usage rows in API order.", NestedObject: schema.NestedAttributeObject{Attributes: billingUsageItemAttributes()}},
 	}}
 }
@@ -215,11 +215,11 @@ func (d *billingUsageSummaryDataSource) Schema(_ context.Context, _ datasource.S
 		"year":            schema.StringAttribute{Optional: true, MarkdownDescription: "Calendar year to aggregate. Omitted means the current year.", Validators: []validator.String{patternRule(`^\d{4}$`, "Use a four-digit year, for example 2026.")}},
 		"month":           schema.StringAttribute{Optional: true, MarkdownDescription: "Month to aggregate, `1` to `12`. Omitted means the current month.", Validators: []validator.String{patternRule(`^(?:[1-9]|1[0-2])$`, "Use a month from 1 to 12, without a leading zero.")}},
 		"day":             schema.StringAttribute{Optional: true, MarkdownDescription: "Day of the month to aggregate, `1` to `31`. Omitted, GitHub applies its default day.", Validators: []validator.String{patternRule(`^(?:[1-9]|[12][0-9]|3[01])$`, "Use a day from 1 to 31, without a leading zero.")}},
-		"organization":    schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate usage for this organization."},
-		"repository":      schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate usage for this repository, in `owner/repository` format."},
-		"product":         schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate this product."},
-		"sku":             schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate this SKU."},
-		"cost_center_id":  schema.StringAttribute{Optional: true, MarkdownDescription: "Cost center to aggregate. Without it the summary covers all cost centers."},
+		"organization":    schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate usage for this organization.", Validators: []validator.String{nameRule()}},
+		"repository":      schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate usage for this repository, in `owner/repository` format.", Validators: []validator.String{nameRule()}},
+		"product":         schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate this product.", Validators: []validator.String{nameRule()}},
+		"sku":             schema.StringAttribute{Optional: true, MarkdownDescription: "Only aggregate this SKU.", Validators: []validator.String{nameRule()}},
+		"cost_center_id":  schema.StringAttribute{Optional: true, MarkdownDescription: "Cost center to aggregate. Without it the summary covers all cost centers; `none` targets usage not assigned to any cost center.", Validators: []validator.String{nameRule()}},
 		"period_year":     schema.Int64Attribute{Computed: true, MarkdownDescription: "Year the summary covers."},
 		"period_month":    schema.Int64Attribute{Computed: true, MarkdownDescription: "Month the summary covers, or null when GitHub omits it."},
 		"period_day":      schema.Int64Attribute{Computed: true, MarkdownDescription: "Day the summary covers, or null when GitHub omits it."},

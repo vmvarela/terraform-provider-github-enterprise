@@ -34,7 +34,7 @@ func TestBillingUsageDataSourceReadsRow(t *testing.T) {
 	d := &billingUsageDataSource{configuredDataSource{client: c}}
 	state, resp := readBudgetDataSource(t, d, billingUsageDataModel{
 		Enterprise: types.StringValue("acme"),
-		Year:       types.StringValue("2026"), Month: types.StringValue("11"), Day: types.StringValue("01"),
+		Year:       types.StringValue("2026"), Month: types.StringValue("11"), Day: types.StringValue("1"),
 		CostCenterID: types.StringValue("cc 1&2"),
 		ID:           types.StringNull(), UsageItems: types.ListNull(types.ObjectType{AttrTypes: billingUsageTypes_}),
 	})
@@ -44,14 +44,14 @@ func TestBillingUsageDataSourceReadsRow(t *testing.T) {
 	if path != "/enterprises/acme/settings/billing/usage" {
 		t.Errorf("path = %s", path)
 	}
-	for _, want := range []string{"year=2026", "month=11", "day=01", "cost_center_id=cc+1%262"} {
+	for _, want := range []string{"year=2026", "month=11", "day=1", "cost_center_id=cc+1%262"} {
 		if !strings.Contains(query, want) {
 			t.Errorf("query %q missing %q", query, want)
 		}
 	}
 	var got billingUsageDataModel
 	state.Get(context.Background(), &got)
-	wantID := "acme:billing_usage?year=2026&month=11&day=01&cost_center_id=" + url.QueryEscape("cc 1&2")
+	wantID := "acme:billing_usage?year=2026&month=11&day=1&cost_center_id=" + url.QueryEscape("cc 1&2")
 	if got.ID.ValueString() != wantID {
 		t.Errorf("id = %s, want %s", got.ID.ValueString(), wantID)
 	}
@@ -118,7 +118,7 @@ func TestBillingUsageSummaryDataSourceReadsPeriodAndItems(t *testing.T) {
 	d := &billingUsageSummaryDataSource{configuredDataSource{client: c}}
 	state, resp := readBudgetDataSource(t, d, billingUsageSummaryDataModel{
 		Enterprise: types.StringValue("acme"),
-		Year:       types.StringValue("2026"), Month: types.StringValue("11"), Day: types.StringValue("01"),
+		Year:       types.StringValue("2026"), Month: types.StringValue("11"), Day: types.StringValue("1"),
 		Organization: types.StringValue("octo-org"), Repository: types.StringValue("octo-repo"),
 		Product: types.StringValue("actions"), SKU: types.StringValue("minutes"), CostCenterID: types.StringValue("cc-1"),
 		ID: types.StringNull(), PeriodYear: types.Int64Null(), PeriodMonth: types.Int64Null(), PeriodDay: types.Int64Null(),
@@ -131,7 +131,7 @@ func TestBillingUsageSummaryDataSourceReadsPeriodAndItems(t *testing.T) {
 		t.Errorf("path = %s", path)
 	}
 	for _, want := range []string{
-		"year=2026", "month=11", "day=01", "organization=octo-org",
+		"year=2026", "month=11", "day=1", "organization=octo-org",
 		"repository=octo-repo", "product=actions", "sku=minutes", "cost_center_id=cc-1",
 	} {
 		if !strings.Contains(query, want) {
@@ -140,7 +140,7 @@ func TestBillingUsageSummaryDataSourceReadsPeriodAndItems(t *testing.T) {
 	}
 	var got billingUsageSummaryDataModel
 	state.Get(context.Background(), &got)
-	wantID := "acme:billing_usage_summary?year=2026&month=11&day=01&organization=octo-org&repository=octo-repo&product=actions&sku=minutes&cost_center_id=cc-1"
+	wantID := "acme:billing_usage_summary?year=2026&month=11&day=1&organization=octo-org&repository=octo-repo&product=actions&sku=minutes&cost_center_id=cc-1"
 	if got.ID.ValueString() != wantID {
 		t.Errorf("id = %s, want %s", got.ID.ValueString(), wantID)
 	}

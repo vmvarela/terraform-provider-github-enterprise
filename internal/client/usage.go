@@ -13,9 +13,9 @@ type BillingUsageQuery struct {
 	Year, Month, Day, CostCenterID string
 }
 
-// UsageItem is one row of the itemized usage report. Quantity is float64
-// because GitHub may return fractional quantities. RepositoryName stays empty
-// for rows that are not scoped to a repository.
+// UsageItem is one row of the itemized usage report. Quantity is float64 so a
+// fractional value cannot fail the whole read. RepositoryName stays empty for
+// rows that are not scoped to a repository.
 type UsageItem struct {
 	Date, Product, SKU                                   string
 	Quantity                                             float64
