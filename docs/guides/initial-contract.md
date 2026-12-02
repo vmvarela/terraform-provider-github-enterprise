@@ -96,7 +96,8 @@ reassignments and partial failures require inspection, not blind retries.
 
 Supply exact billing API resource identifiers. The public API does not fully
 specify repository and enterprise-team formats, and their live behavior has not
-been verified. Usage analytics and AI credit pool configuration are not managed.
+been verified. Billing usage is read-only through two data sources; premium
+requests, AI credits and organization- or user-level usage are not managed.
 
 Cost centers and budgets require a classic PAT or OAuth access token with
 `manage_billing:enterprise`. Budgets also accept an organization administrator token
@@ -105,6 +106,8 @@ GitHub App billing authentication is not generally available: generated
 permission tables do not prove that the enterprise can grant Enterprise billing
 permission. Verify availability and the required operations before using an App.
 See the [API authentication notice](https://docs.github.com/en/enterprise-cloud@latest/rest/billing/cost-centers#authentication).
+
+Read-only usage data sources accept an enterprise owner or billing manager, an organization owner in the enterprise, or a custom role with read access to enterprise billing. GitHub documents installation tokens with read enterprise billing for those endpoints; that flow is not live-validated here.
 
 ## Read-only SCIM lookups (v0.3)
 
@@ -163,7 +166,7 @@ and concurrent IdP changes remain unvalidated by this provider.
 
 The provider targets GitHub Enterprise Cloud. No GitHub Enterprise Server support
 is claimed. Cost centers were added in v0.2.0; read-only SCIM lookups were added in
-v0.3.0. Billing usage data sources remain outside its scope. The default
+v0.3.0. Read-only billing usage data sources cover the enterprise usage and usage-summary endpoints; premium requests, AI credits and organization- or user-level usage remain outside its scope. The default
 API version is `2026-03-10`.
 
 Packages are built for Linux, macOS and Windows on amd64 and arm64. Releases are
