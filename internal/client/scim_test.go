@@ -121,7 +121,7 @@ func TestSCIMGroupAndUserAttributes(t *testing.T) {
 		case "/api/scim/v2/enterprises/e/Groups/g1":
 			fmt.Fprint(w, `{"id":"g1","externalId":"ext-g","displayName":"Group One"}`)
 		case "/api/scim/v2/enterprises/e/Users/u1":
-			fmt.Fprint(w, `{"id":"u1","externalId":"ext-u","displayName":"User One","userName":"user@example.com","active":false}`)
+			fmt.Fprint(w, `{"id":"u1","externalId":"ext-u","displayName":"User One","userName":"user@example.com","active":false,"name":{"givenName":"Ada","familyName":"García"}}`)
 		case "/api/scim/v2/enterprises/e/Groups/g2":
 			fmt.Fprint(w, `{"id":"g2"}`)
 		case "/api/scim/v2/enterprises/e/Users/u2":
@@ -144,7 +144,10 @@ func TestSCIMGroupAndUserAttributes(t *testing.T) {
 	if g, err := c.SCIMGroup(ctx, "e", "g2"); err != nil || g.ExternalID != "" || g.DisplayName != "" {
 		t.Fatalf("absent group attributes not nil: %+v %v", g, err)
 	}
-	if u, err := c.SCIMUser(ctx, "e", "u2"); err != nil || u.ExternalID != "" || u.DisplayName != "" || u.UserName != "" || u.Active {
+	if u, err := c.SCIMUser(ctx, "e", "u1"); err != nil || u.Name == nil || u.Name.FamilyName != "García" {
+		t.Fatalf("name.familyName not decoded: %+v %v", u, err)
+	}
+	if u, err := c.SCIMUser(ctx, "e", "u2"); err != nil || u.ExternalID != "" || u.DisplayName != "" || u.UserName != "" || u.Active || u.Name != nil {
 		t.Fatalf("absent user attributes not nil: %+v %v", u, err)
 	}
 	// A plain bool decodes to false when ignored, so only true proves decoding.

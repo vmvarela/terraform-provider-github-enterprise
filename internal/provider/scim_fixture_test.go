@@ -87,7 +87,7 @@ func (a *scimAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		{"id": "grp-5b4c", "externalId": "idp-group-3"},
 	}
 	users := []map[string]any{
-		{"id": "usr-4e5d", "externalId": "idp-user-1", "displayName": "Octo Cat", "userName": "octocat", "active": false},
+		{"id": "usr-4e5d", "externalId": "idp-user-1", "displayName": "Octo Cat", "userName": "octocat", "active": false, "name": map[string]any{"familyName": "García"}},
 		{"id": "usr-3d2c", "userName": "other", "active": true},
 	}
 	path := r.URL.Path
@@ -137,6 +137,10 @@ data "github_enterprise_scim_user" "test" {
   provider     = github-enterprise
   scim_user_id = "usr-4e5d"
 }
+data "github_enterprise_scim_user" "nofamily" {
+  provider     = github-enterprise
+  scim_user_id = "usr-3d2c"
+}
 data "github_enterprise_scim_users" "filtered" {
   provider = github-enterprise
   filter   = "userName eq \"octocat\""
@@ -173,7 +177,10 @@ data "github_enterprise_team" "linked" {
 			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_user.test", "scim_user_id", "usr-4e5d"),
 			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_user.test", "active", "false"),
 			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_user.test", "external_id", "idp-user-1"),
+			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_user.test", "family_name", "García"),
+			tfresource.TestCheckNoResourceAttr("data.github_enterprise_scim_user.nofamily", "family_name"),
 			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_users.filtered", "users.#", "1"),
+			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_users.filtered", "users.0.family_name", "García"),
 			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_users.filtered", "users.0.scim_user_id", "usr-4e5d"),
 			tfresource.TestCheckResourceAttr("data.github_enterprise_scim_users.filtered", "users.0.active", "false"),
 			func(state *terraform.State) error {

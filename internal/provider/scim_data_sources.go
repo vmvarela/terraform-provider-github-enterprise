@@ -19,7 +19,7 @@ import (
 const scimDescription = "Reads existing Enterprise Managed Users SCIM identities. Read-only: it never provisions users or groups and never manages membership; the IdP remains the only SCIM writer."
 
 var scimGroupTypes = map[string]attr.Type{"scim_group_id": types.StringType, "external_id": types.StringType, "display_name": types.StringType}
-var scimUserTypes = map[string]attr.Type{"scim_user_id": types.StringType, "external_id": types.StringType, "display_name": types.StringType, "user_name": types.StringType, "active": types.BoolType}
+var scimUserTypes = map[string]attr.Type{"scim_user_id": types.StringType, "external_id": types.StringType, "display_name": types.StringType, "user_name": types.StringType, "family_name": types.StringType, "active": types.BoolType}
 
 func scimGroupAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
@@ -34,14 +34,24 @@ func scimUserAttributes() map[string]schema.Attribute {
 		"external_id":  schema.StringAttribute{Computed: true, MarkdownDescription: "IdP externalId, or null when omitted."},
 		"display_name": schema.StringAttribute{Computed: true, MarkdownDescription: "SCIM displayName, or null when omitted."},
 		"user_name":    schema.StringAttribute{Computed: true, MarkdownDescription: "SCIM userName, which is not necessarily the normalized GitHub login; null when omitted."},
+		"family_name":  schema.StringAttribute{Computed: true, MarkdownDescription: "SCIM name.familyName, or null when the IdP omits it. go-github types this as a plain string, so an empty value also reads as null. GitHub does not support filtering by it; filter the list in configuration instead."},
 		"active":       schema.BoolAttribute{Computed: true, MarkdownDescription: "SCIM active flag. An explicit false is preserved; go-github types this as a plain bool, so an omitted flag also reads as false."},
 	}
 }
 func scimGroupObject(g *github.SCIMEnterpriseGroupAttributes) (types.Object, diag.Diagnostics) {
 	return types.ObjectValue(scimGroupTypes, map[string]attr.Value{"scim_group_id": types.StringValue(strOrEmpty(g.ID)), "external_id": nullIfEmpty(g.ExternalID), "display_name": nullIfEmpty(g.DisplayName)})
 }
+
+// scimFamilyName reads SCIM name.familyName, which is absent when the IdP omits
+// the structured name object.
+func scimFamilyName(u *github.SCIMEnterpriseUserAttributes) string {
+	if u.Name == nil {
+		return ""
+	}
+	return u.Name.FamilyName
+}
 func scimUserObject(u *github.SCIMEnterpriseUserAttributes) (types.Object, diag.Diagnostics) {
-	return types.ObjectValue(scimUserTypes, map[string]attr.Value{"scim_user_id": types.StringValue(strOrEmpty(u.ID)), "external_id": nullIfEmpty(u.ExternalID), "display_name": nullIfEmpty(u.DisplayName), "user_name": nullIfEmpty(u.UserName), "active": types.BoolValue(u.Active)})
+	return types.ObjectValue(scimUserTypes, map[string]attr.Value{"scim_user_id": types.StringValue(strOrEmpty(u.ID)), "external_id": nullIfEmpty(u.ExternalID), "display_name": nullIfEmpty(u.DisplayName), "user_name": nullIfEmpty(u.UserName), "family_name": nullIfEmpty(scimFamilyName(u)), "active": types.BoolValue(u.Active)})
 }
 
 // scimQuote escapes a value for a SCIM filter, where double quotes delimit the
@@ -205,6 +215,7 @@ type scimUserDataModel struct {
 	ExternalID  types.String `tfsdk:"external_id"`
 	DisplayName types.String `tfsdk:"display_name"`
 	UserName    types.String `tfsdk:"user_name"`
+	FamilyName  types.String `tfsdk:"family_name"`
 	Active      types.Bool   `tfsdk:"active"`
 }
 
@@ -237,6 +248,7 @@ func (d *scimUserDataSource) Read(ctx context.Context, req datasource.ReadReques
 	}
 	data.ID = types.StringValue(joinID(enterprise.ValueString(), strOrEmpty(u.ID)))
 	data.ExternalID, data.DisplayName, data.UserName, data.Active = nullIfEmpty(u.ExternalID), nullIfEmpty(u.DisplayName), nullIfEmpty(u.UserName), types.BoolValue(u.Active)
+	data.FamilyName = nullIfEmpty(scimFamilyName(u))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
 
@@ -256,7 +268,7 @@ func (d *scimUsersDataSource) Schema(_ context.Context, _ datasource.SchemaReque
 		"id":              schema.StringAttribute{Computed: true, MarkdownDescription: "Deterministic query identity: enterprise_slug:users, plus the escaped filter when set."},
 		"enterprise_slug": enterpriseDataAttribute(),
 		"filter":          schema.StringAttribute{Optional: true, MarkdownDescription: "One SCIM filter passed to GitHub unchanged. Supports user externalId, id, displayName and userName; active filters and multiple filters are not supported."},
-		"users":           schema.ListNestedAttribute{Computed: true, MarkdownDescription: "SCIM users in API order. Each entry has the raw scim_user_id, IdP external_id, display_name, user_name (not necessarily the GitHub login) and active flag; empty strings read as null. Explicit active=false is preserved.", NestedObject: schema.NestedAttributeObject{Attributes: scimUserAttributes()}},
+		"users":           schema.ListNestedAttribute{Computed: true, MarkdownDescription: "SCIM users in API order. Each entry has the raw scim_user_id, IdP external_id, display_name, user_name (not necessarily the GitHub login), family_name (SCIM name.familyName) and active flag; empty strings read as null. Explicit active=false is preserved. family_name is not a supported SCIM filter, so select on it with a for expression after listing.", NestedObject: schema.NestedAttributeObject{Attributes: scimUserAttributes()}},
 	}}
 }
 func (d *scimUsersDataSource) Read(ctx context.Context, req datasource.ReadRequest, resp *datasource.ReadResponse) {

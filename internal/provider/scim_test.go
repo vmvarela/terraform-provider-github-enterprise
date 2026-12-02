@@ -138,6 +138,35 @@ func TestSCIMUserPreservesExplicitInactive(t *testing.T) {
 	if !model.UserName.IsNull() {
 		t.Fatalf("missing userName must stay null: %v", model.UserName)
 	}
+	if !model.FamilyName.IsNull() {
+		t.Fatalf("missing name.familyName must stay null: %v", model.FamilyName)
+	}
+}
+
+func TestSCIMUserFamilyName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want types.String
+	}{
+		{"present", `{"id":"usr-1","name":{"givenName":"Ada","familyName":"García"}}`, types.StringValue("García")},
+		{"absent name object", `{"id":"usr-1"}`, types.StringNull()},
+		{"empty family name", `{"id":"usr-1","name":{"familyName":""}}`, types.StringNull()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			state, d := readSCIMDataSource(t, &scimUserDataSource{configuredDataSource{client: lookupClient(t, scimJSONHandler(t, tc.body)), enterpriseSlug: "acme"}}, scimUserDataModel{SCIMUserID: types.StringValue("usr-1")})
+			if d.HasError() {
+				t.Fatal("read failed")
+			}
+			var model scimUserDataModel
+			if d := state.Get(context.Background(), &model); d.HasError() {
+				t.Fatal(d)
+			}
+			if !model.FamilyName.Equal(tc.want) {
+				t.Fatalf("family_name %v, want %v", model.FamilyName, tc.want)
+			}
+		})
+	}
 }
 
 func TestSCIMReadErrorsAreNotReportedAsMissingData(t *testing.T) {
