@@ -46,11 +46,11 @@ data "github_enterprise_scim_users" "test" {
 `, base, enterprise, groupID, enterprise, fmt.Sprintf("id eq %q", groupID), enterprise, userID, enterprise, fmt.Sprintf("id eq %q", userID))
 	resource.Test(t, resource.TestCase{ProtoV6ProviderFactories: factories, Steps: []resource.TestStep{
 		{Config: cfg, Check: resource.ComposeTestCheckFunc(
-			resource.TestCheckResourceAttr("data.github_enterprise_scim_group.test", "id", enterprise+"/"+groupID),
+			resource.TestCheckResourceAttr("data.github_enterprise_scim_group.test", "id", joinID(enterprise, groupID)),
 			resource.TestCheckResourceAttr("data.github_enterprise_scim_group.test", "scim_group_id", groupID),
 			resource.TestCheckResourceAttr("data.github_enterprise_scim_groups.test", "groups.#", "1"),
 			resource.TestCheckResourceAttr("data.github_enterprise_scim_groups.test", "groups.0.scim_group_id", groupID),
-			resource.TestCheckResourceAttr("data.github_enterprise_scim_user.test", "id", enterprise+"/"+userID),
+			resource.TestCheckResourceAttr("data.github_enterprise_scim_user.test", "id", joinID(enterprise, userID)),
 			resource.TestCheckResourceAttr("data.github_enterprise_scim_user.test", "scim_user_id", userID),
 			resource.TestCheckResourceAttr("data.github_enterprise_scim_users.test", "users.#", "1"),
 			resource.TestCheckResourceAttr("data.github_enterprise_scim_users.test", "users.0.scim_user_id", userID),
