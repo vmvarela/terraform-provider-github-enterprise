@@ -12,11 +12,22 @@ import zipfile
 PROJECT = "terraform-provider-github-enterprise"
 PLATFORMS = {(os, arch) for os in ("linux", "darwin", "windows") for arch in ("amd64", "arm64")}
 ROOT = Path(__file__).resolve().parents[1]
+VERSION_PATTERN = r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?"
+TAG_PATTERN = re.compile(r"v(" + VERSION_PATTERN + r")")
+GPG_TIMEOUT_SECONDS = 60
 
 
-def verify_layout(dist, manifest):
-    version = json.loads((dist / "metadata.json").read_text())["version"]
-    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version):
+def release_tag_version(tag):
+    match = TAG_PATTERN.fullmatch(tag)
+    if not match:
+        raise ValueError(f"Invalid release tag: {tag}")
+    return match.group(1)
+
+
+def verify_layout(dist, manifest, version=None):
+    if version is None:
+        version = json.loads((dist / "metadata.json").read_text())["version"]
+    if not re.fullmatch(VERSION_PATTERN, version):
         raise ValueError(f"Invalid release version: {version}")
     prefix = f"{PROJECT}_{version}"
     sums = dist / f"{prefix}_SHA256SUMS"
@@ -53,15 +64,46 @@ def verify_layout(dist, manifest):
     return sums
 
 
+def verify_release_assets(dist, tag, public_key, fingerprint):
+    """Verify a directory holding exactly the assets downloaded for *tag*."""
+    version = release_tag_version(tag)
+    prefix = f"{PROJECT}_{version}"
+    manifest_name = f"{prefix}_manifest.json"
+    sums_name = f"{prefix}_SHA256SUMS"
+    expected = ({f"{prefix}_{os}_{arch}.zip" for os, arch in PLATFORMS}
+                | {manifest_name, sums_name, f"{sums_name}.sig"})
+    actual = {entry.name for entry in dist.iterdir()}
+    if actual != expected:
+        raise ValueError("Downloaded assets must be exactly the nine provider files; "
+                         f"missing={sorted(expected - actual)} extra={sorted(actual - expected)}")
+    # The manifest is the downloaded copy; metadata.json is never read in this mode.
+    sums = verify_layout(dist, dist / manifest_name, version)
+    verify_signature(sums, public_key, fingerprint)
+    return sums
+
+
+def _gpg(cmd, stage):
+    """Run gpg, failing with the stage and the last stderr line only."""
+    try:
+        return subprocess.run(cmd, check=True, capture_output=True, text=True,
+                              timeout=GPG_TIMEOUT_SECONDS)
+    except subprocess.CalledProcessError as exc:
+        lines = [line for line in (exc.stderr or "").splitlines() if line.strip()]
+        reason = lines[-1] if lines else f"exit status {exc.returncode}"
+        raise ValueError(f"GPG {stage} failed: {reason}") from None
+    except subprocess.TimeoutExpired:
+        raise ValueError(f"GPG {stage} timed out after {GPG_TIMEOUT_SECONDS}s") from None
+
+
 def verify_signature(sums, public_key, fingerprint):
     if not re.fullmatch(r"[A-Fa-f0-9]{40}", fingerprint):
         raise ValueError("Expected a full GPG fingerprint")
     with tempfile.TemporaryDirectory(prefix="provider-verify-") as home:
         Path(home).chmod(0o700)
         cmd = ["gpg", "--homedir", home, "--batch"]
-        subprocess.run(cmd + ["--import", str(public_key)], check=True, capture_output=True)
-        result = subprocess.run(cmd + ["--status-fd", "1", "--verify", str(sums) + ".sig", str(sums)],
-                                check=True, capture_output=True, text=True)
+        _gpg(cmd + ["--import", str(public_key)], "import")
+        result = _gpg(cmd + ["--status-fd", "1", "--verify", str(sums) + ".sig", str(sums)],
+                      "verify")
         fingerprints = {line.split()[2] for line in result.stdout.splitlines()
                         if line.startswith("[GNUPG:] VALIDSIG ")}
         if fingerprint.upper() not in fingerprints:
@@ -71,9 +113,16 @@ def verify_signature(sums, public_key, fingerprint):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dist", type=Path)
+    parser.add_argument("--release-tag",
+                        help="Tag whose downloaded assets are in DIST instead of a local dist")
     parser.add_argument("--public-key", type=Path, required=True)
     parser.add_argument("--fingerprint", required=True)
     args = parser.parse_args()
+    if args.release_tag:
+        verify_release_assets(args.dist, args.release_tag, args.public_key, args.fingerprint)
+        print("Verified the nine downloaded assets, protocol-6 manifest, seven SHA256 "
+              "checksums and detached signature.")
+        return
     sums = verify_layout(args.dist, ROOT / "terraform-registry-manifest.json")
     verify_signature(sums, args.public_key, args.fingerprint)
     print("Verified six archives, protocol-6 manifest, seven SHA256 checksums and detached signature.")

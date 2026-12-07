@@ -27,6 +27,9 @@ data "github_enterprise_scim_groups" "example" {
 | `enterprise_slug` | `String` | Optional | Enterprise account slug. Defaults to the provider-level enterprise_slug. |
 | `filter` | `String` | Optional | One SCIM filter passed to GitHub unchanged. Supports group externalId, id and displayName; multiple filters are not supported. |
 | `groups` | `list(object)` | Read-only | SCIM groups in API order. Each entry has the raw scim_group_id (for team group_id), IdP external_id and display_name, null when empty. |
+| `groups.display_name` | `String` | Read-only | SCIM displayName, or null when omitted. |
+| `groups.external_id` | `String` | Read-only | IdP externalId, or null when omitted. |
+| `groups.scim_group_id` | `String` | Read-only | Opaque, case-sensitive raw SCIM group ID. Use this value, not the data source's Terraform id, as a team's group_id. |
 | `id` | `String` | Read-only | Deterministic query identity: enterprise_slug:groups, plus the escaped filter when set. |
 
 See the [provider guide](https://github.com/vmvarela/terraform-provider-github-enterprise#authentication) for authentication, ownership and compatibility requirements.

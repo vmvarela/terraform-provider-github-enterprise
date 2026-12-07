@@ -1,7 +1,7 @@
 ---
 page_title: "Quickstart"
 description: |-
-  Create an enterprise team, add a member and assign organizations in a few minutes.
+  Create an enterprise team, with a direct member or an IdP-linked group, and assign organizations in a few minutes.
 ---
 
 # Quickstart
@@ -21,7 +21,10 @@ export GITHUB_ENTERPRISE_TOKEN=ghp_...
 export GITHUB_ENTERPRISE_SLUG=my-enterprise
 ```
 
-Teams and memberships need `admin:enterprise` and `admin:org`. Cost centers and
+Teams and direct membership use a classic PAT with `read:enterprise` for reads and
+`admin:enterprise` for writes. For direct membership GitHub documents the
+enterprise team members endpoints as incompatible with fine-grained PATs and
+GitHub App access tokens, and `admin:org` does not cover them. Cost centers and
 budgets need `manage_billing:enterprise` and an enterprise owner or billing manager;
 organization and repository budgets also accept an organization administrator.
 Fine-grained tokens cannot call these endpoints.
@@ -33,7 +36,7 @@ terraform {
   required_providers {
     github-enterprise = {
       source  = "vmvarela/github-enterprise"
-      version = "~> 0.4"
+      version = "~> 0.9.0"
     }
   }
 }
@@ -48,7 +51,14 @@ The official provider also declares `github_*` types, so **every resource and da
 source states `provider = github-enterprise`**. Forgetting it is the most common
 first error: Terraform reports that provider `github` does not support the type.
 
-## 3. Create a team and add a member
+## 3. Create a team
+
+Pick **one** of the two routes below. They are alternatives for the same
+`github_enterprise_team.platform` block, not steps to run in sequence: route B
+replaces the route A block, so never apply one on top of the other, and never
+declare the team twice.
+
+### Route A: a direct member
 
 ```hcl
 resource "github_enterprise_team" "platform" {
@@ -71,7 +81,41 @@ resource "github_enterprise_team_membership" "ana" {
 instead of the slug. `organization_selection_type = "selected"` is what allows the
 next step; leave it out and the team keeps no organization access.
 
+### Route B: an IdP-linked group
+
+For a team your identity provider provisions, link the group instead of adding a
+direct member. This replaces the whole route A block — same alias, no membership
+resource:
+
+```hcl
+data "github_enterprise_scim_group" "platform" {
+  provider = github-enterprise
+
+  display_name = "Platform"
+}
+
+resource "github_enterprise_team" "platform" {
+  provider = github-enterprise
+
+  name                        = "Platform"
+  description                 = "Platform Engineering"
+  group_id                    = data.github_enterprise_scim_group.platform.scim_group_id
+  organization_selection_type = "selected"
+}
+```
+
+The lookup is keyed on `display_name` and fails when it matches zero or several
+groups, so an ambiguous name never silently picks a group: use `scim_group_id`
+with the exact ID instead when more than one group is called `Platform`.
+
+A team linked to an IdP group is provisioned by the IdP: manage its memberships
+there, not with `github_enterprise_team_membership`. Linking can replace direct
+membership on GitHub, and that lifecycle is not live-validated; test it with a
+safe fixture before relying on it. Setting `group_id = ""` unlinks the group.
+
 ## 4. Assign organizations
+
+Both routes reach this step unchanged:
 
 ```hcl
 resource "github_enterprise_team_organizations" "platform" {
@@ -85,32 +129,7 @@ resource "github_enterprise_team_organizations" "platform" {
 This resource is authoritative: an organization missing from the list is removed.
 Keep one instance per team, and import existing assignments before the first apply.
 
-## 5. Link an IdP group
-
-For a team managed by your identity provider, set `group_id` to the SCIM group ID.
-Look it up instead of copying a UUID:
-
-```hcl
-data "github_enterprise_scim_groups" "platform" {
-  provider = github-enterprise
-
-  filter = "displayName eq \"Platform\""
-}
-
-resource "github_enterprise_team" "platform" {
-  provider = github-enterprise
-
-  name                        = "Platform"
-  group_id                    = data.github_enterprise_scim_groups.platform.groups[0].scim_group_id
-  organization_selection_type = "selected"
-}
-```
-
-A team linked to an IdP group is provisioned by the IdP: manage its memberships
-there, not with `github_enterprise_team_membership`. Setting `group_id = ""`
-unlinks the group.
-
-## 6. Read what already exists
+## 5. Read what already exists
 
 ```hcl
 data "github_enterprise_team" "platform" {
@@ -132,7 +151,14 @@ terraform import github_enterprise_team_organizations.platform my-enterprise:123
 terraform import github_enterprise_cost_center.infra my-enterprise:<cost-center-id>
 ```
 
-Every ID is `<enterprise_slug>:<object>`, the same separator the official `github` provider uses, so import strings transfer between them. Import with configuration that matches the
+Route A additionally imports the direct member
+(`github_enterprise_team_membership.ana`); route B has no membership resource to
+import, because the IdP owns membership. The team, organization and cost-center
+imports are the same for both routes.
+
+Every ID is `<enterprise_slug>:<object>`, the same separator the official `github`
+provider uses. Sharing the separator does not make an ID importable into another
+provider's resource on its own: import with configuration that matches the
 existing object, then review the plan before applying.
 
 ## When something fails

@@ -4,12 +4,29 @@ on:
     tags: ['v*']
 permissions:
   contents: read
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
 jobs:
   validate:
     uses: ./.github/workflows/ci.yml
-  release:
-    needs: validate
+  provenance:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the tag commit belongs to master
+        run: |
+          git rev-parse --verify --quiet origin/master >/dev/null
+          git merge-base --is-ancestor HEAD origin/master
+  release:
+    needs: [validate, provenance]
+    runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:
@@ -28,11 +45,34 @@ jobs:
           GPG_FINGERPRINT: ${{ secrets.GPG_FINGERPRINT }}
         run: |
           test -n "$GPG_PRIVATE_KEY"
+          test -n "$GPG_PASSPHRASE"
           test -n "$GPG_FINGERPRINT"
           umask 077
+          mkdir -p "$RUNNER_TEMP/signing-check"
           printf '%s' "$GPG_PASSPHRASE" > "$RUNNER_TEMP/gpg-passphrase"
+          cp LICENSE "$RUNNER_TEMP/signing-check/LICENSE"
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/gpg-passphrase" --local-user "$GPG_FINGERPRINT" --detach-sign --output "$RUNNER_TEMP/signing-check.sig" LICENSE
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/gpg-passphrase" --local-user "$GPG_FINGERPRINT" --detach-sign --output "$RUNNER_TEMP/signing-check/LICENSE.sig" "$RUNNER_TEMP/signing-check/LICENSE"
+          python3 - "$RUNNER_TEMP/signing-check/LICENSE" "$GPG_FINGERPRINT" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from verify_release import verify_signature
+          verify_signature(Path(sys.argv[1]), Path("docs/guides/signing-key.asc"), sys.argv[2])
+          PY
+      - name: Refuse to overwrite an existing release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .tag_name" 2>&1) || {
+            echo "Could not list releases for $GITHUB_REPOSITORY: $existing" >&2
+            exit 1
+          }
+          if [ -n "$existing" ]; then
+            echo "A release or draft already exists for $GITHUB_REF_NAME"
+            exit 1
+          fi
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.18.3
@@ -41,6 +81,75 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ secrets.GPG_FINGERPRINT }}
           GPG_PASSPHRASE_FILE: ${{ runner.temp }}/gpg-passphrase
+      - name: Check the built version matches the tag
+        run: |
+          python3 - "$GITHUB_REF_NAME" <<'PY'
+          import json, sys
+          tag = sys.argv[1]
+          version = json.loads(open("dist/metadata.json", encoding="utf-8").read())["version"]
+          if tag != "v" + version:
+              raise SystemExit(f"Built version {version!r} does not match tag {tag!r}")
+          PY
+      - name: Confirm the draft release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          state=$(gh release view "$GITHUB_REF_NAME" --json tagName,isDraft \
+            --jq '"\(.tagName) \(.isDraft)"')
+          test "$state" = "$GITHUB_REF_NAME true"
+      - name: Verify the uploaded assets
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GPG_FINGERPRINT: ${{ secrets.GPG_FINGERPRINT }}
+        run: |
+          download_dir=$(mktemp -d "$RUNNER_TEMP/release-assets-XXXXXX")
+          gh release download "$GITHUB_REF_NAME" --dir "$download_dir"
+          python3 scripts/verify_release.py "$download_dir" \
+            --release-tag "$GITHUB_REF_NAME" \
+            --public-key docs/guides/signing-key.asc \
+            --fingerprint "$GPG_FINGERPRINT"
+      - name: Publish the verified draft
+        id: publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false --verify-tag
+      - name: Confirm the published release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --json tagName,isDraft,isPrerelease,assets \
+            > "$RUNNER_TEMP/published.json"
+          python3 - "$GITHUB_REF_NAME" "$RUNNER_TEMP/published.json" <<'PY'
+          import json, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from verify_release import PLATFORMS, PROJECT
+          tag = sys.argv[1]
+          view = json.loads(Path(sys.argv[2]).read_text())
+          prefix = f"{PROJECT}_{tag[1:]}"
+          expected = sorted(
+              [f"{prefix}_{os}_{arch}.zip" for os, arch in PLATFORMS]
+              + [f"{prefix}_manifest.json", f"{prefix}_SHA256SUMS", f"{prefix}_SHA256SUMS.sig"])
+          problems = []
+          if view["tagName"] != tag:
+              problems.append(f"tag is {view['tagName']}, expected {tag}")
+          if view["isDraft"]:
+              problems.append("release is still a draft")
+          if view["isPrerelease"] != ("-" in tag[1:]):
+              problems.append(f"isPrerelease={view['isPrerelease']} does not match {tag}")
+          names = sorted(asset["name"] for asset in view["assets"])
+          if names != expected:
+              problems.append(f"assets differ: missing={sorted(set(expected) - set(names))} "
+                              f"extra={sorted(set(names) - set(expected))}")
+          if problems:
+              raise SystemExit("Post-publish verification failed (incident): " + "; ".join(problems))
+          print(f"Published release confirmed: {tag} ({len(names)} assets)")
+          PY
+      - name: Report a post-publish incident
+        if: failure() && steps.publish.outcome == 'success'
+        run: |
+          echo "::error::Post-publish verification failed. Do not unpublish, replace assets or retag; investigate and fix forward."
+          exit 1
       - name: Remove signing passphrase
         if: always()
-        run: rm -f "$RUNNER_TEMP/gpg-passphrase" "$RUNNER_TEMP/signing-check.sig"
+        run: rm -rf "$RUNNER_TEMP/signing-check" "$RUNNER_TEMP/gpg-passphrase"

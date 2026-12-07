@@ -25,7 +25,11 @@ data "github_enterprise_teams" "example" {
 | `enterprise_slug` | `String` | Optional | Enterprise account slug. Defaults to the provider-level enterprise_slug. |
 | `id` | `String` | Read-only | Enterprise slug. |
 | `teams` | `list(object)` | Read-only | Enterprise teams in API order. |
-
-Each team object contains `team_id`, `name`, `slug`, `description`, `group_id`, and `organization_selection_type`.
+| `teams.description` | `String` | Read-only | Team description. |
+| `teams.group_id` | `String` | Read-only | Linked IdP group ID, or an empty string. |
+| `teams.name` | `String` | Read-only | Team name. |
+| `teams.organization_selection_type` | `String` | Read-only | Organization selection mode, or null when GitHub omits it. |
+| `teams.slug` | `String` | Read-only | GitHub-generated slug. |
+| `teams.team_id` | `Number` | Read-only | Numeric team ID. |
 
 See the [provider guide](https://github.com/vmvarela/terraform-provider-github-enterprise#authentication) for authentication, ownership and compatibility requirements.

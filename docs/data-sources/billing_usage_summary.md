@@ -39,6 +39,16 @@ data "github_enterprise_billing_usage_summary" "actions" {
 | `repository` | `String` | Optional | Only aggregate usage for this repository, in `owner/repository` format. |
 | `sku` | `String` | Optional | Only aggregate this SKU. |
 | `usage_items` | `list(object)` | Read-only | Aggregated usage per SKU in API order. |
+| `usage_items.discount_amount` | `Number` | Read-only | Discount applied, in dollars. |
+| `usage_items.discount_quantity` | `Number` | Read-only | Quantity deducted as discount. |
+| `usage_items.gross_amount` | `Number` | Read-only | Amount before discounts, in dollars. |
+| `usage_items.gross_quantity` | `Number` | Read-only | Quantity before discounts. |
+| `usage_items.net_amount` | `Number` | Read-only | Amount after discounts, in dollars. |
+| `usage_items.net_quantity` | `Number` | Read-only | Quantity after discounts. |
+| `usage_items.price_per_unit` | `Number` | Read-only | Price per unit, in dollars. |
+| `usage_items.product` | `String` | Read-only | Product the usage belongs to. |
+| `usage_items.sku` | `String` | Read-only | SKU the usage is billed under. |
+| `usage_items.unit_type` | `String` | Read-only | Unit the quantities are measured in. |
 | `year` | `String` | Optional | Calendar year to aggregate. Omitted means the current year. |
 
 See the [provider guide](https://github.com/vmvarela/terraform-provider-github-enterprise#authentication) for authentication, ownership and compatibility requirements.

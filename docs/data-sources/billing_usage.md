@@ -42,6 +42,17 @@ data "github_enterprise_billing_usage" "cost_center" {
 | `id` | `String` | Read-only | Deterministic query identity: enterprise_slug:billing_usage, plus the escaped filters when set. |
 | `month` | `String` | Optional | Month to report on, `1` to `12`. Omitted, GitHub applies its default month; set it with `year` for a stable period. |
 | `usage_items` | `list(object)` | Read-only | Usage rows in API order. |
+| `usage_items.date` | `String` | Read-only | Usage date in `YYYY-MM-DD` format. |
+| `usage_items.discount_amount` | `Number` | Read-only | Discount applied, in dollars. |
+| `usage_items.gross_amount` | `Number` | Read-only | Amount before discounts, in dollars. |
+| `usage_items.net_amount` | `Number` | Read-only | Amount after discounts, in dollars. |
+| `usage_items.organization_name` | `String` | Read-only | Organization the usage belongs to, or null. |
+| `usage_items.price_per_unit` | `Number` | Read-only | Price per unit, in dollars. |
+| `usage_items.product` | `String` | Read-only | Product the usage belongs to. |
+| `usage_items.quantity` | `Number` | Read-only | Number of units used. |
+| `usage_items.repository_name` | `String` | Read-only | Repository the usage belongs to, or null when the usage is not scoped to a repository. |
+| `usage_items.sku` | `String` | Read-only | SKU the usage is billed under. |
+| `usage_items.unit_type` | `String` | Read-only | Unit the quantity is measured in. |
 | `year` | `String` | Optional | Calendar year to report on. Omitted means the current year. |
 
 See the [provider guide](https://github.com/vmvarela/terraform-provider-github-enterprise#authentication) for authentication, ownership and compatibility requirements.

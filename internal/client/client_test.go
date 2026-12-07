@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/google/go-github/v93/github"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -75,9 +76,143 @@ func TestFindTeamFastPathAndForbidden(t *testing.T) {
 				w.WriteHeader(status)
 				fmt.Fprint(w, `{"id":42,"slug":"ent:platform"}`)
 			})
-			_, err := c.FindTeam(context.Background(), "acme", 42, "ent:platform")
-			if (status == 200) != (err == nil) || calls != 1 {
-				t.Fatalf("calls=%d err=%v", calls, err)
+			team, err := c.FindTeam(context.Background(), "acme", 42, "ent:platform")
+			if status == 200 {
+				if err != nil || team.ID != 42 || team.Slug != "ent:platform" || calls != 1 {
+					t.Fatalf("team=%+v calls=%d err=%v", team, calls, err)
+				}
+				return
+			}
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Status != status {
+				t.Fatalf("err = %v, want an APIError with status %d", err, status)
+			}
+			if IsNotFound(err) || calls != 1 {
+				t.Fatalf("calls=%d IsNotFound=%v err=%v; a non-404 failure must stop the lookup after one call", calls, IsNotFound(err), err)
+			}
+		})
+	}
+	// A 404 on the slug followed by an empty list is conclusive absence.
+	t.Run("slug-404-list-empty", func(t *testing.T) {
+		calls := 0
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if r.URL.Path == "/api/enterprises/acme/teams" {
+				fmt.Fprint(w, `[]`)
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		})
+		_, err := c.FindTeam(context.Background(), "acme", 42, "ent:platform")
+		if !IsNotFound(err) || calls != 2 {
+			t.Fatalf("calls=%d err=%v; want a conclusive 404 after slug and list", calls, err)
+		}
+	})
+}
+
+// go-github v93 classifies a 403/429 with X-RateLimit-Remaining: 0 as
+// *github.RateLimitError and a 403/429 whose documentation_url ends in
+// "#abuse-rate-limits" or "secondary-rate-limits" as
+// *github.AbuseRateLimitError (verified in the module source). These tests
+// assert that classification and the provider's sanitized contract instead
+// of assuming either: the real status is preserved, retry-after and request
+// ID surface, and the response body never does.
+func TestRateLimitErrorsAreSanitized(t *testing.T) {
+	const marker = "rate-limit-secret-marker"
+	abuseDocs := `https://docs.github.com/rest/overview/rate-limits-for-the-rest-api?apiVersion=2022-11-28#about-secondary-rate-limits`
+	cases := []struct {
+		name           string
+		status         int
+		headers        map[string]string
+		body           string
+		wantStatus     int
+		wantRequestID  string
+		wantRetryAfter string
+		wantSDK        func(error) bool
+		wantOtherSDK   func(error) bool
+	}{
+		{
+			name:   "primary-rate-limit",
+			status: http.StatusForbidden,
+			headers: map[string]string{
+				"X-RateLimit-Remaining": "0",
+				"X-GitHub-Request-Id":   "req-rate",
+				"Retry-After":           "60",
+			},
+			body:           `{"message":"` + marker + `"}`,
+			wantStatus:     http.StatusForbidden, // 403 must not be normalized to 429
+			wantRequestID:  "req-rate",
+			wantRetryAfter: "60",
+			wantSDK: func(err error) bool {
+				var rate *github.RateLimitError
+				return errors.As(err, &rate)
+			},
+			wantOtherSDK: func(err error) bool {
+				var abuse *github.AbuseRateLimitError
+				return errors.As(err, &abuse)
+			},
+		},
+		{
+			name:   "secondary-rate-limit",
+			status: http.StatusTooManyRequests,
+			headers: map[string]string{
+				"X-GitHub-Request-Id": "req-abuse",
+				"Retry-After":         "30",
+			},
+			body:           `{"message":"` + marker + `","documentation_url":"` + abuseDocs + `"}`,
+			wantStatus:     http.StatusTooManyRequests, // 429 must not be normalized to 403
+			wantRequestID:  "req-abuse",
+			wantRetryAfter: "30",
+			wantSDK: func(err error) bool {
+				var abuse *github.AbuseRateLimitError
+				return errors.As(err, &abuse)
+			},
+			wantOtherSDK: func(err error) bool {
+				var rate *github.RateLimitError
+				return errors.As(err, &rate)
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// The SDK must classify this exact response shape as one
+			// specialized type and not the other.
+			raw := &http.Response{StatusCode: tc.status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.body))}
+			for k, v := range tc.headers {
+				raw.Header.Set(k, v)
+			}
+			sdkErr := github.CheckResponse(raw)
+			if !tc.wantSDK(sdkErr) {
+				t.Fatalf("go-github classified the response as %T, want the expected rate-limit type", sdkErr)
+			}
+			if tc.wantOtherSDK(sdkErr) {
+				t.Fatalf("go-github classified the response as both rate-limit types: %T", sdkErr)
+			}
+			// Through the client, the sanitized contract must hold.
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range tc.headers {
+					w.Header().Set(k, v)
+				}
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.body)
+			})
+			_, err := c.Teams(context.Background(), "acme")
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) {
+				t.Fatalf("err = %v, want an *APIError", err)
+			}
+			if apiErr.Status != tc.wantStatus {
+				t.Fatalf("status %d was normalized to %d", tc.wantStatus, apiErr.Status)
+			}
+			if apiErr.RequestID != tc.wantRequestID || apiErr.RetryAfter != tc.wantRetryAfter {
+				t.Fatalf("contract fields = %+v, want request ID %q and retry-after %q", apiErr, tc.wantRequestID, tc.wantRetryAfter)
+			}
+			text := err.Error()
+			if !strings.Contains(text, fmt.Sprintf("HTTP %d", tc.wantStatus)) || IsNotFound(err) {
+				t.Fatalf("status semantics lost: %v", err)
+			}
+			if strings.Contains(text, marker) {
+				t.Fatalf("response body leaked into the error: %v", err)
 			}
 		})
 	}

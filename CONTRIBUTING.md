@@ -8,13 +8,23 @@ it.
 
 `master` is protected: every change lands through a pull request, and the
 `test`, `opentofu`, `package` and `gosec` checks must pass before it can merge.
-Enable auto-merge and the pull request merges itself when the checks are green;
-direct pushes are rejected.
+The branch ruleset requires exactly those four status checks on `master`
+(observed 2026-12-07): `test`, `opentofu` and `package` come from `ci.yml`,
+`gosec` from the `Security` workflow. Enable auto-merge and the pull request
+merges itself when the checks are green; direct pushes are rejected.
 
-Run `make check` and `make integration`. HTTP-backed Terraform integration tests
-must not require real credentials. Add meaningful regression coverage for changes
-to identity, import, pagination, drift, and destructive operations. Use a dedicated
-enterprise for real acceptance tests, which are always opt-in.
+Run `make check` and `make integration`; they are separate gates and neither
+implies the other. `make check` verifies formatting, runs `go vet` and the
+whole test suite with the race detector; the CLI-backed tests inside it are
+skipped when no Terraform binary is available (or `TF_ACC_TERRAFORM_PATH` is
+unset). Set `TF_REQUIRE_CLI=1` — as the CI workflow environment does — to turn
+that skip into a failure, so a local `make check` cannot silently omit the CLI
+coverage CI performed. `make integration` always requires the CLI and runs only
+the `TestTerraform*` suite against the HTTP fixture. Both stay offline:
+HTTP-backed Terraform integration tests must not require real credentials. Add
+meaningful regression coverage for changes to identity, import, pagination,
+drift, and destructive operations. Use a dedicated enterprise for real
+acceptance tests, which are always opt-in.
 
 ## Design constraints
 
@@ -63,7 +73,11 @@ Do not disable entire rule groups merely to make the check green.
 
 Findings fail the new job, but the SARIF upload still runs so they remain
 reviewable. Processing and upload errors also fail the job; a missing analysis
-is not a clean result. Adding this workflow does not make its check required.
+is not a clean result. The `Security` workflow is what produces the `gosec`
+status check that the `master` branch ruleset requires (observed 2026-12-07),
+so this workflow must stay green for pull requests to merge. A release that
+reuses the CI workflow runs only the `ci.yml` jobs (`test`, `opentofu`,
+`package`), not gosec.
 
 ## Live acceptance tests
 
@@ -111,6 +125,22 @@ Suites and required fixtures:
   `<ORG_A>,<ORG_B>`, confirming both are dedicated test organizations. Exercises
   assignment drift reconciliation, authoritative set removal (`[A,B]` → `[A]`), the
   empty set and resource deletion on the test-created team only.
+- `TestAccTeamGroupLink`: additionally requires
+  `GITHUB_ENTERPRISE_TEST_IDP_GROUP_A=<scim-group-id>`,
+  `GITHUB_ENTERPRISE_TEST_IDP_GROUP_B=<scim-group-id>` (distinct) and
+  `GITHUB_ENTERPRISE_TEST_IDP_USER=<username>`, each repeated exactly in its
+  matching `_CONFIRM` variable (`GITHUB_ENTERPRISE_TEST_IDP_*_CONFIRM`) in the
+  same command; empty, equal or unconfirmed fixtures are refused before any
+  request. Verifies both IdP groups by SCIM read first, captures the team
+  baseline before creation, accepts only a new positive ID absent from that
+  baseline, resolves the team by identity before every update and teardown,
+  and adds an approved direct member to the test-created team before any
+  link. It then links group A, applies an innocuous update, switches to group
+  B and unlinks with `group_id = ""`, reading the team after each transition
+  and logging whether the direct member is present, absent or inconclusive —
+  an observation for the live record, never an assertion about GitHub's
+  semantics. **Status: prepared but never executed against a real enterprise;
+  no live result is recorded for this suite.**
 - `TestAccCostCenter`: creates a uniquely named cost center, reads both cost-center
   data sources, renames it, imports it and checks its stable opaque ID. Destroy
   archives it; **each run leaves an archived record**, not a hard-deleted object.
@@ -177,7 +207,11 @@ override: the list followed every page, the `scope` filter narrowed the result a
 single-object lookup read one budget by ID, with nothing created or changed. GitHub App
 tokens, fine-grained PATs, IdP group lifecycle, multi-page SCIM pagination, concurrent
 IdP changes and data-residency hosts remain unverified; record a new result here when
-one of them is exercised.
+one of them is exercised. The `TestAccBudget` and `TestAccSecretScanningCustomPattern`
+acceptance suites have no recorded live run as of 2026-12-07: the read-only budget
+data-source exercise above does not validate budget writes, and no secret-scanning
+pattern lifecycle has been observed. Annotate a date and scope here only for a run
+that actually happened.
 
 ## Overlap with the official provider
 

@@ -30,10 +30,20 @@ data "github_enterprise_budgets" "all" {
 | --- | --- | --- | --- |
 | `budget_scope` | `String` | Optional | Only return budgets with this scope. |
 | `budgets` | `list(object)` | Read-only | Budgets in API order. |
+| `budgets.alert_recipients` | `List of String` | Read-only | Logins that receive budget alerts. Always an empty list when alerts are disabled. |
+| `budgets.alerts_enabled` | `Bool` | Read-only | Whether GitHub sends budget alerts. |
+| `budgets.budget_amount` | `Number` | Read-only | Budget amount in whole dollars, or a number of licenses for license-based products. |
+| `budgets.budget_entity_name` | `String` | Read-only | Entity the budget applies to, as GitHub reports it. GitHub answers with the entity's display name, so this may differ from the login configured on the resource. |
+| `budgets.budget_id` | `String` | Read-only | Opaque budget ID assigned by GitHub. |
+| `budgets.budget_product_sku` | `String` | Read-only | Product or SKU covered by the budget, or null. |
+| `budgets.budget_scope` | `String` | Read-only | Scope the budget applies to. |
+| `budgets.budget_type` | `String` | Read-only | Pricing model: `ProductPricing`, `SkuPricing` or `BundlePricing`. |
+| `budgets.consumed_amount` | `Number` | Read-only | Amount consumed so far, in the budget's unit. GitHub rounds it to two decimals when one budget is read and returns more precision in the list, so the two data sources can disagree on the fraction. |
+| `budgets.expires_at` | `String` | Read-only | Expiry date in YYYY-MM-DD format, or null. |
+| `budgets.prevent_further_usage` | `Bool` | Read-only | Whether GitHub blocks additional spending once the budget is exceeded. |
+| `budgets.username` | `String` | Read-only | Login the budget applies to, or null for other scopes. |
 | `enterprise_slug` | `String` | Optional | Enterprise account slug. Defaults to the provider-level enterprise_slug. |
 | `id` | `String` | Read-only | Deterministic query identity: enterprise_slug:budgets, plus the escaped filters when set. |
 | `username` | `String` | Optional | Filter the consumed-amount details by this login, which is what GitHub documents the parameter for. Use it together with `budget_scope = "user"`. |
-
-Each budget object contains `budget_id`, `budget_scope`, `budget_entity_name`, `username`, `budget_amount`, `prevent_further_usage`, `budget_type`, `budget_product_sku`, `alerts_enabled`, `alert_recipients`, `expires_at`, and `consumed_amount`.
 
 See the [provider guide](https://github.com/vmvarela/terraform-provider-github-enterprise#authentication) for authentication, ownership and compatibility requirements.
