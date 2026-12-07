@@ -9,11 +9,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 
-from verify_release import (PLATFORMS, PROJECT, verify_layout,
+from verify_release import (PLATFORMS, PROJECT, main, verify_layout,
                             verify_release_assets, verify_signature)
 
 VERSION = "0.1.0-test"
@@ -172,6 +174,15 @@ class DownloadedAssetsTests(Fixture):
     def test_tag_without_prefix(self):
         with self.assertRaisesRegex(ValueError, "Invalid release tag"):
             verify_release_assets(self.dist, VERSION, self.key.public_key, self.key.fingerprint)
+
+    def test_empty_tag_selects_the_tag_mode(self):
+        # An empty --release-tag must be rejected, not fall back to local mode.
+        argv = ["verify_release.py", str(self.dist), "--release-tag", "",
+                "--public-key", str(self.key.public_key),
+                "--fingerprint", self.key.fingerprint]
+        with mock.patch.object(sys, "argv", argv), \
+                self.assertRaisesRegex(ValueError, "Invalid release tag"):
+            main()
 
     def test_foreign_tag(self):
         with self.assertRaisesRegex(ValueError, "nine provider files"):

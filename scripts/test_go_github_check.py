@@ -254,6 +254,13 @@ class GoGithubCheckTests(unittest.TestCase):
                 self.assertIn("unusable @latest answer", result.stderr)
                 self.assertNotIn("already on the newest patch", self.output(result))
 
+    def test_go_mod_without_go_github_line_exits_two(self):
+        (self.repo / "go.mod").write_text("module example.com/unrelated\n\ngo 1.24\n")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 2, self.output(result))
+        self.assertIn("go.mod has no pinned go-github module line", result.stderr)
+        self.assertNotIn("pinned v", result.stdout)
+
     # --- Build stages: 2 when preparation fails, 1 for build/test findings ---
 
     def test_go_get_failure_exits_two(self):

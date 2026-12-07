@@ -118,7 +118,7 @@ def main():
     parser.add_argument("--public-key", type=Path, required=True)
     parser.add_argument("--fingerprint", required=True)
     args = parser.parse_args()
-    if args.release_tag:
+    if args.release_tag is not None:
         verify_release_assets(args.dist, args.release_tag, args.public_key, args.fingerprint)
         print("Verified the nine downloaded assets, protocol-6 manifest, seven SHA256 "
               "checksums and detached signature.")

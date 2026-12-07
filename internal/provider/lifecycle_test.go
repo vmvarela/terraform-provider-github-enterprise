@@ -118,7 +118,8 @@ func TestMissingTeamReadRemovesState(t *testing.T) {
 
 // A PATCH that answers with a foreign ID or an empty slug must fail with the
 // unexpected-identity diagnostic without touching state: exactly one PATCH is
-// sent and the response state stays byte-identical to the input state.
+// sent and the response state keeps the original description and stays
+// byte-identical to the input state, although the plan changed it.
 func TestUnexpectedTeamUpdateKeepsState(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -155,8 +156,13 @@ func TestUnexpectedTeamUpdateKeepsState(t *testing.T) {
 			if ds := state.Set(ctx, &data); ds.HasError() {
 				t.Fatal(ds)
 			}
+			// The plan deliberately differs from the state: writing the plan
+			// into the response state before the identity check would then be
+			// visible instead of passing vacuously.
+			planned := data
+			planned.Description = types.StringValue("changed")
 			plan := tfsdk.State{Schema: schemaResp.Schema}
-			if ds := plan.Set(ctx, &data); ds.HasError() {
+			if ds := plan.Set(ctx, &planned); ds.HasError() {
 				t.Fatal(ds)
 			}
 			response := resource.UpdateResponse{State: state}
@@ -178,6 +184,13 @@ func TestUnexpectedTeamUpdateKeepsState(t *testing.T) {
 			}
 			if !response.State.Raw.Equal(state.Raw) {
 				t.Fatal("a rejected update changed state")
+			}
+			var after teamModel
+			if ds := response.State.Get(ctx, &after); ds.HasError() {
+				t.Fatal(ds)
+			}
+			if after.Description.ValueString() != "" {
+				t.Fatalf("state description = %q, want the original empty value", after.Description.ValueString())
 			}
 			if patches != 1 {
 				t.Fatalf("sent %d PATCH requests, want exactly 1", patches)

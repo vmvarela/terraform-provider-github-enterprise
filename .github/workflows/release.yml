@@ -44,9 +44,9 @@ jobs:
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
           GPG_FINGERPRINT: ${{ secrets.GPG_FINGERPRINT }}
         run: |
-          test -n "$GPG_PRIVATE_KEY"
-          test -n "$GPG_PASSPHRASE"
-          test -n "$GPG_FINGERPRINT"
+          test -n "$GPG_PRIVATE_KEY" || { echo "::error::GPG_PRIVATE_KEY is empty"; exit 1; }
+          test -n "$GPG_PASSPHRASE" || { echo "::error::GPG_PASSPHRASE is empty"; exit 1; }
+          test -n "$GPG_FINGERPRINT" || { echo "::error::GPG_FINGERPRINT is empty"; exit 1; }
           umask 077
           mkdir -p "$RUNNER_TEMP/signing-check"
           printf '%s' "$GPG_PASSPHRASE" > "$RUNNER_TEMP/gpg-passphrase"
@@ -103,6 +103,7 @@ jobs:
           GPG_FINGERPRINT: ${{ secrets.GPG_FINGERPRINT }}
         run: |
           download_dir=$(mktemp -d "$RUNNER_TEMP/release-assets-XXXXXX")
+          echo "RELEASE_DOWNLOAD_DIR=$download_dir" >> "$GITHUB_ENV"
           gh release download "$GITHUB_REF_NAME" --dir "$download_dir"
           python3 scripts/verify_release.py "$download_dir" \
             --release-tag "$GITHUB_REF_NAME" \
@@ -120,7 +121,7 @@ jobs:
           gh release view "$GITHUB_REF_NAME" --json tagName,isDraft,isPrerelease,assets \
             > "$RUNNER_TEMP/published.json"
           python3 - "$GITHUB_REF_NAME" "$RUNNER_TEMP/published.json" <<'PY'
-          import json, sys
+          import hashlib, json, os, re, sys
           from pathlib import Path
           sys.path.insert(0, "scripts")
           from verify_release import PLATFORMS, PROJECT
@@ -141,9 +142,27 @@ jobs:
           if names != expected:
               problems.append(f"assets differ: missing={sorted(set(expected) - set(names))} "
                               f"extra={sorted(set(names) - set(expected))}")
+          # Every published digest must match the bytes verified before publishing.
+          download = Path(os.environ["RELEASE_DOWNLOAD_DIR"])
+          entries = {}
+          for line in (download / f"{prefix}_SHA256SUMS").read_text().splitlines():
+              digest, name = line.split()
+              entries[name] = digest
+          for asset in view["assets"]:
+              name = asset["name"]
+              digest = asset.get("digest")
+              if not isinstance(digest, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+                  problems.append(f"missing digest for {name}")
+              elif name in entries:
+                  if digest != f"sha256:{entries[name]}":
+                      problems.append(f"digest mismatch for {name}")
+              elif name in (f"{prefix}_SHA256SUMS", f"{prefix}_SHA256SUMS.sig"):
+                  local = hashlib.sha256((download / name).read_bytes()).hexdigest()
+                  if digest != f"sha256:{local}":
+                      problems.append(f"digest mismatch for {name}")
           if problems:
               raise SystemExit("Post-publish verification failed (incident): " + "; ".join(problems))
-          print(f"Published release confirmed: {tag} ({len(names)} assets)")
+          print(f"Published release confirmed: {tag} ({len(names)} assets, digests match)")
           PY
       - name: Report a post-publish incident
         if: failure() && steps.publish.outcome == 'success'
