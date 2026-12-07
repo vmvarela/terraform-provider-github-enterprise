@@ -15,6 +15,13 @@ so a failed, cancelled or skipped validation run, a tag on a commit outside
 `master`, or a missing environment approval all block access to the production
 signing secrets.
 
+The `provenance` job proves ancestry only for an honest tag: the workflow file
+it runs is read from the tag's own commit, so a tag pointing at a modified
+workflow is not caught by this check. The gates that make it trustworthy are
+external to the workflow — an active ruleset restricting who may create `v*`
+tags, and the required approval on the `release` environment — and both must
+exist on the repository before this job is relied on.
+
 Validation covers `make check` (formatting, vet, race tests and Terraform
 lifecycle tests), module tidiness, generated-documentation drift, `make build`,
 `terraform fmt -check` on the examples, the OpenTofu lifecycle job, and
@@ -127,7 +134,7 @@ checksums as uploaded, and the detached signature against
 `docs/guides/signing-key.asc` and the environment fingerprint. Only then does
 it publish that same draft with `gh release edit --draft=false --verify-tag`
 and confirm the release is public, keeps its stable or `-rc` state and carries
-the expected asset names.
+the expected asset names with digests matching the verified download.
 
 GoReleaser marks `-rc` tags as prereleases and stable tags as stable releases;
 the post-publish check asserts that state against the tag. The Terraform
