@@ -1,14 +1,15 @@
 ---
 page_title: "Compatibility and lifecycle"
 description: |-
-  Ownership, drift behaviour, import requirements and compatibility commitments, including v0.3 SCIM lookups.
+  Ownership, drift behaviour, import requirements and compatibility commitments for the published release line.
 ---
 
 # Compatibility and lifecycle
 
 This page defines what each resource owns, how the provider behaves when GitHub
-returns incomplete data, and which compatibility commitments apply to the v0.2
-release line and v0.3 additions. Release mechanics are covered by the
+returns incomplete data, and which compatibility commitments apply to the
+published release line, from the first 0.1.0 build through the current 0.9.x
+family. Release mechanics are covered by the
 [release verification guide](https://github.com/vmvarela/terraform-provider-github-enterprise/blob/master/docs/guides/releases.md).
 
 The provider complements `integrations/github` with enterprise teams, cost centers,
@@ -40,8 +41,12 @@ and teams.
 Read-only data sources are `github_enterprise_team`, `github_enterprise_teams`,
 `github_enterprise_team_membership`, `github_enterprise_team_organizations`,
 `github_enterprise_cost_center`, `github_enterprise_cost_centers`,
-`github_enterprise_budget`, and `github_enterprise_budgets`.
-A missing single team or membership is an error; list lookups may return empty
+`github_enterprise_budget`, `github_enterprise_budgets`,
+`github_enterprise_billing_usage`, `github_enterprise_billing_usage_summary`,
+`github_enterprise_scim_group`, `github_enterprise_scim_groups`,
+`github_enterprise_scim_user` and `github_enterprise_scim_users`: fourteen in
+total, matching the provider's `DataSources()` registry. A missing single team,
+membership, SCIM group or SCIM user is an error; list lookups may return empty
 collections. An existing membership reports `is_member = true`.
 
 Secret scanning custom patterns are created `unpublished`: the API cannot
@@ -171,10 +176,13 @@ and concurrent IdP changes remain unvalidated by this provider.
 
 ## Compatibility
 
-The provider targets GitHub Enterprise Cloud. No GitHub Enterprise Server support
-is claimed. Cost centers were added in v0.2.0; read-only SCIM lookups were added in
-v0.3.0. Read-only billing usage data sources cover the enterprise usage and usage-summary endpoints; premium requests, AI credits and organization- or user-level usage remain outside its scope. The default
-API version is `2026-03-10`.
+The provider targets GitHub Enterprise Cloud; the SCIM data sources additionally
+require Enterprise Managed Users. No GitHub Enterprise Server support is claimed.
+Read-only billing usage data sources cover the enterprise usage and usage-summary
+endpoints; the summary already filters by `organization` and `repository`, but
+endpoints with their own organization scope, per-user attribution and
+AI-specific metrics remain outside its scope. The default API version is
+`2026-03-10`.
 
 Packages are built for Linux, macOS and Windows on amd64 and arm64. Releases are
 validated with Terraform 1.14.3 and OpenTofu 1.11.0 on Linux; cross-compilation
@@ -182,10 +190,13 @@ does not establish runtime acceptance on the other platforms.
 
 Team authentication verified against `api.github.com` uses a classic PAT, with
 `read:enterprise` for reads and `admin:enterprise` for writes. An already-issued
-GitHub App token with **Enterprise teams: read** or **write** is accepted, but
-minting and refreshing installation tokens are the caller's responsibility and the
-App-token flow has not been validated live. Fine-grained PAT compatibility is not
-asserted. Data-residency hosts are supported through `base_url` or
+GitHub App token with **Enterprise teams: read** or **write** is accepted for team
+resources, but minting and refreshing installation tokens are the caller's
+responsibility and the App-token flow has not been validated live. Direct
+membership of an enterprise team is a different endpoint group: GitHub documents
+it as incompatible with fine-grained PATs and GitHub App access tokens, so only
+the classic PAT scopes above apply there. Fine-grained PAT compatibility is not
+asserted elsewhere. Data-residency hosts are supported through `base_url` or
 `GITHUB_ENTERPRISE_BASE_URL` but have not been exercised against a live enterprise.
 
 Coexistence with `integrations/github` 6.13.0 was verified against a test
