@@ -31,7 +31,10 @@ Python 3, Terraform 1.14.3 and OpenTofu 1.11.0 installed. The command:
 2. Runs `goreleaser check` and builds signed snapshots with publication disabled.
 3. Verifies six zip archives, binary names and executable bits, the protocol-6
    manifest, all seven SHA256 entries, and the detached signature against the
-   expected public-key fingerprint in a separate keyring.
+   expected public-key fingerprint in a separate keyring. It then re-checks two
+   negative cases against copies of that snapshot — a signature carrying
+   another fingerprint, and altered checksums whose signature still verifies —
+   and confirms the untouched snapshot still verifies.
 4. Installs the Linux amd64 package through a filesystem mirror under the actual
    `vmvarela/github-enterprise` address, using each CLI's default registry host.
 5. Downloads the pinned official provider, validates the complete example and
@@ -114,9 +117,20 @@ approves it. The run page shows the tagged commit and the identity that pushed
 it: confirm both before approving. When the maintainer is the only reviewer, the
 approval is their own manual gate, not an independent second review.
 
-GoReleaser marks `-rc` tags as prereleases and stable tags as stable releases.
-Both registries ingest the GitHub release, so confirm the version appears in
-Terraform and OpenTofu with all six platforms before announcing it. The Terraform
+Runs for the same tag are serialised and never cancelled in flight. The job
+refuses to start if a release or a draft already exists for the tag, then lets
+GoReleaser create the release as a **draft** with the nine provider assets. It
+checks that the built version matches the tag, confirms the draft with
+`gh release view`, downloads the assets to a fresh temporary directory and
+verifies them there: exactly the nine expected files, the manifest and
+checksums as uploaded, and the detached signature against
+`docs/guides/signing-key.asc` and the environment fingerprint. Only then does
+it publish that same draft with `gh release edit --draft=false --verify-tag`
+and confirm the release is public, keeps its stable or `-rc` state and carries
+the expected asset names.
+
+GoReleaser marks `-rc` tags as prereleases and stable tags as stable releases;
+the post-publish check asserts that state against the tag. The Terraform
 Registry only ingests releases signed by the key registered on the provider
 account; the OpenTofu Registry requires the provider to be registered once through
 its web form.
@@ -127,18 +141,24 @@ its web form.
   approval on the `release` environment: the publishing job never starts without
   approval, and once the environment is restricted to `v*` tags a tag outside
   that pattern cannot request it.
-- If the run fails before publication, fix the cause and re-run the workflow for
-  the same tag, or push a new tag when the version itself was wrong. Recovery
-  reads the signing values from the `release` environment only: repository-level
-  secrets are never restored, and a missing value aborts the job before any key
-  is imported.
+- Before publication the release exists only as a draft. After a failure, fix
+  the cause; a re-run for the same tag stops at the pre-publication check while
+  that draft exists, so the maintainer first confirms nothing was published and
+  then deletes the draft, or pushes a new tag when the version itself was
+  wrong. Recovery never republishes a version or replaces assets automatically
+  and reads the signing values from the `release` environment only:
+  repository-level secrets are never restored, and a missing value aborts the
+  job before any key is imported.
 - A published version is never replaced, re-tagged or overwritten; a defect found
-  afterwards is corrected in the next version.
+  afterwards is corrected in the next version. A failed check after publication
+  is reported as an incident and investigated without unpublishing, replacing
+  assets or moving the tag.
 
 ## After publishing
 
-Verify the served documentation, installation from both registries, signature
-verification following `docs/guides/releases.md`, and coexistence with
-`integrations/github` through `examples/complete`. Registry pages are immutable
-per version, so a documentation or packaging defect found afterwards is corrected
-in the next version rather than in the published one.
+Confirm the version appears in both registries — Terraform and OpenTofu — with
+all six platforms, then verify the served documentation, signature verification
+following `docs/guides/releases.md`, and coexistence with `integrations/github`
+through `examples/complete`. Registry pages are immutable per version, so a
+documentation or packaging defect found afterwards is corrected in the next
+version rather than in the published one.

@@ -37,6 +37,7 @@ signs:
       - '${artifact}'
     artifacts: checksum
 release:
+  draft: true
   prerelease: auto
   extra_files:
     - glob: terraform-registry-manifest.json
