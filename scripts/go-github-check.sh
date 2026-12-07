@@ -19,7 +19,10 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-module_line="$(grep -oE 'github.com/google/go-github/v[0-9]+ v[0-9]+\.[0-9]+\.[0-9]+' "$repo_root/go.mod" | head -1)"
+module_line="$(grep -oE 'github.com/google/go-github/v[0-9]+ v[0-9]+\.[0-9]+\.[0-9]+' "$repo_root/go.mod" | head -1)" || {
+	echo "go-github-check: go.mod has no pinned go-github module line; the check is incomplete" >&2
+	exit 2
+}
 pinned_major="$(echo "$module_line" | grep -oE 'v[0-9]+ ' | tr -d ' v')"
 pinned_version="$(echo "$module_line" | awk '{print $2}')"
 echo "go-github-check: pinned v${pinned_major} ${pinned_version}"
@@ -120,18 +123,28 @@ incomplete() { # stage
 }
 
 # 1. Does the provider still build and pass its tests against the newest patch?
-# go get, go build and go test are separate stages: a failed dependency
-# preparation says nothing about compatibility (exit 2), while a build or test
-# failure after preparation is an actionable finding (exit 1) that names the
-# stage instead of claiming a demonstrated incompatibility.
+# go get, go mod download, go build and go test are separate stages: a failed
+# dependency preparation says nothing about compatibility (exit 2), while a
+# build or test failure after preparation is an actionable finding (exit 1)
+# that names the stage instead of claiming a demonstrated incompatibility.
 if [[ -n "$latest_same_major" && "$latest_same_major" != "$pinned_version" ]]; then
 	mkdir "$work/src"
-	(cd "$repo_root" && tar -cf - --exclude .git --exclude bin .) | (cd "$work/src" && tar -xf -)
+	if ! (cd "$repo_root" && tar -cf - --exclude .git --exclude bin .) | (cd "$work/src" && tar -xf -); then
+		echo "go-github-check: copying the repository into the work directory failed; the check is incomplete" >&2
+		exit 2
+	fi
 	rc=0
 	(cd "$work/src" && go get "github.com/google/go-github/v${pinned_major}@${latest_same_major}") >"$work/go-get.log" 2>&1 || rc=$?
 	if [ "$rc" -ne 0 ]; then
 		echo "go-github-check: dependency preparation failed at go get ${latest_same_major}; provider compatibility not evaluated" >&2
 		tail -n 20 "$work/go-get.log" >&2 || true
+		exit 2
+	fi
+	rc=0
+	(cd "$work/src" && go mod download) >"$work/mod-download.log" 2>&1 || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		echo "go-github-check: dependency preparation failed at go mod download; provider compatibility not evaluated" >&2
+		tail -n 20 "$work/mod-download.log" >&2 || true
 		exit 2
 	fi
 	rc=0

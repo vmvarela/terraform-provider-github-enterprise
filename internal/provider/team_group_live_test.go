@@ -77,6 +77,26 @@ func addDirectMember(c *client.Client, enterprise string, created *liveTeam, use
 	}
 }
 
+// checkTeamExistsWithGroup resolves the test-created team by identity — the
+// same protection checkTeamExists provides — and additionally asserts the
+// group link the API itself reports, so a server-side link is caught directly
+// instead of only through Terraform state. It never writes.
+func checkTeamExistsWithGroup(c *client.Client, enterprise string, created *liveTeam, wantGroup string) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		if created.id <= 0 {
+			return fmt.Errorf("no test-created team ID to check")
+		}
+		team, err := c.FindTeam(context.Background(), enterprise, created.id, created.slug)
+		if err != nil {
+			return fmt.Errorf("test team %d must still exist: %w", created.id, err)
+		}
+		if team.GroupID != wantGroup {
+			return fmt.Errorf("API reports group_id %q for team %d, want %q", team.GroupID, created.id, wantGroup)
+		}
+		return nil
+	}
+}
+
 // observeDirectMember records whether the fixture user is still a direct
 // member after a transition. Linking may replace direct members
 // server-side, so this is an observation for the live record: it never
@@ -102,13 +122,13 @@ func observeDirectMember(t *testing.T, c *client.Client, enterprise string, crea
 }
 
 // TestAccTeamGroupLink links a test-created team to one IdP group, switches
-// it to a second group and unlinks it, reading the team by identity before
-// every update and teardown and observing after each transition whether the
-// direct member approved before the link survived. It is opt-in and
-// fail-closed: nothing below runs without TF_ACC=1, the enterprise
-// confirmation and all six fixture variables, and the API host must be
-// GitHub Enterprise Cloud. This suite has never been executed against a real
-// enterprise; no live result exists for it.
+// it to a second group and unlinks it, resolving the team by identity before
+// every update and teardown, asserting after each transition the group link
+// the API itself reports, and observing whether the direct member approved
+// before the link survived. It is opt-in and fail-closed: nothing below runs
+// without TF_ACC=1, the enterprise confirmation and all six fixture
+// variables, and the API host must be GitHub Enterprise Cloud. This suite has
+// never been executed against a real enterprise; no live result exists for it.
 func TestAccTeamGroupLink(t *testing.T) {
 	enterprise, fixtures, skip, err := idpGroupGate(os.Getenv)
 	if skip != "" {
@@ -163,37 +183,41 @@ resource "github_enterprise_team" "test" {
 				resource.TestCheckResourceAttr("data.github_enterprise_scim_group.b", "scim_group_id", fixtures.groupB),
 			)},
 			// Create the team, accept only an ID absent from the baseline,
-			// resolve it by identity, then add the approved direct member
-			// while no group is linked.
+			// resolve it by identity and confirm the API reports no link,
+			// then add the approved direct member while no group is linked.
 			{Config: teamCfg("", ""), Check: resource.ComposeTestCheckFunc(
 				captureTeam(created),
 				checkNewTeamID(created, baseline),
-				checkTeamExists(c, enterprise, created),
+				checkTeamExistsWithGroup(c, enterprise, created, ""),
 				addDirectMember(c, enterprise, created, fixtures.user),
 			)},
-			// Link group A; whether GitHub kept the direct member is
-			// observed below, never assumed.
+			// Link group A; the API-side link is asserted directly, and
+			// whether GitHub kept the direct member is observed below,
+			// never assumed.
 			{Config: teamCfg(fixtures.groupA, ""), Check: resource.ComposeTestCheckFunc(
 				checkTeamIDStable(created),
-				checkTeamExists(c, enterprise, created),
+				checkTeamExistsWithGroup(c, enterprise, created, fixtures.groupA),
 				resource.TestCheckResourceAttr("github_enterprise_team.test", "group_id", fixtures.groupA),
 				observe,
 			)},
 			// An innocuous update while linked to A.
 			{Config: teamCfg(fixtures.groupA, "linked"), Check: resource.ComposeTestCheckFunc(
 				checkTeamIDStable(created),
+				checkTeamExistsWithGroup(c, enterprise, created, fixtures.groupA),
 				resource.TestCheckResourceAttr("github_enterprise_team.test", "group_id", fixtures.groupA),
 				observe,
 			)},
 			// Switch to group B.
 			{Config: teamCfg(fixtures.groupB, "linked"), Check: resource.ComposeTestCheckFunc(
 				checkTeamIDStable(created),
+				checkTeamExistsWithGroup(c, enterprise, created, fixtures.groupB),
 				resource.TestCheckResourceAttr("github_enterprise_team.test", "group_id", fixtures.groupB),
 				observe,
 			)},
 			// Unlink with an explicit empty group_id.
 			{Config: teamCfg("", "linked"), Check: resource.ComposeTestCheckFunc(
 				checkTeamIDStable(created),
+				checkTeamExistsWithGroup(c, enterprise, created, ""),
 				resource.TestCheckResourceAttr("github_enterprise_team.test", "group_id", ""),
 				observe,
 			)},
