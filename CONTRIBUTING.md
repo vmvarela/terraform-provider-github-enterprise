@@ -8,13 +8,23 @@ it.
 
 `master` is protected: every change lands through a pull request, and the
 `test`, `opentofu`, `package` and `gosec` checks must pass before it can merge.
-Enable auto-merge and the pull request merges itself when the checks are green;
-direct pushes are rejected.
+The branch ruleset requires exactly those four status checks on `master`
+(observed 2026-12-07): `test`, `opentofu` and `package` come from `ci.yml`,
+`gosec` from the `Security` workflow. Enable auto-merge and the pull request
+merges itself when the checks are green; direct pushes are rejected.
 
-Run `make check` and `make integration`. HTTP-backed Terraform integration tests
-must not require real credentials. Add meaningful regression coverage for changes
-to identity, import, pagination, drift, and destructive operations. Use a dedicated
-enterprise for real acceptance tests, which are always opt-in.
+Run `make check` and `make integration`; they are separate gates and neither
+implies the other. `make check` verifies formatting, runs `go vet` and the
+whole test suite with the race detector; the CLI-backed tests inside it are
+skipped when no Terraform binary is available (or `TF_ACC_TERRAFORM_PATH` is
+unset). Set `TF_REQUIRE_CLI=1` — as the CI workflow environment does — to turn
+that skip into a failure, so a local `make check` cannot silently omit the CLI
+coverage CI performed. `make integration` always requires the CLI and runs only
+the `TestTerraform*` suite against the HTTP fixture. Both stay offline:
+HTTP-backed Terraform integration tests must not require real credentials. Add
+meaningful regression coverage for changes to identity, import, pagination,
+drift, and destructive operations. Use a dedicated enterprise for real
+acceptance tests, which are always opt-in.
 
 ## Design constraints
 
@@ -63,7 +73,11 @@ Do not disable entire rule groups merely to make the check green.
 
 Findings fail the new job, but the SARIF upload still runs so they remain
 reviewable. Processing and upload errors also fail the job; a missing analysis
-is not a clean result. Adding this workflow does not make its check required.
+is not a clean result. The `Security` workflow is what produces the `gosec`
+status check that the `master` branch ruleset requires (observed 2026-12-07),
+so this workflow must stay green for pull requests to merge. A release that
+reuses the CI workflow runs only the `ci.yml` jobs (`test`, `opentofu`,
+`package`), not gosec.
 
 ## Live acceptance tests
 
@@ -177,7 +191,11 @@ override: the list followed every page, the `scope` filter narrowed the result a
 single-object lookup read one budget by ID, with nothing created or changed. GitHub App
 tokens, fine-grained PATs, IdP group lifecycle, multi-page SCIM pagination, concurrent
 IdP changes and data-residency hosts remain unverified; record a new result here when
-one of them is exercised.
+one of them is exercised. The `TestAccBudget` and `TestAccSecretScanningCustomPattern`
+acceptance suites have no recorded live run as of 2026-12-07: the read-only budget
+data-source exercise above does not validate budget writes, and no secret-scanning
+pattern lifecycle has been observed. Annotate a date and scope here only for a run
+that actually happened.
 
 ## Overlap with the official provider
 
