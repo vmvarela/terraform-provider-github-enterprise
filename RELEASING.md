@@ -7,9 +7,13 @@ the provider: consumers should read the [release verification guide](docs/guides
 
 A release is a manual `v*` tag pushed to the repository; merging a pull request
 never publishes one. `.github/workflows/release.yml` calls `ci.yml` from the
-tagged commit, and its publishing job declares `needs: validate`, so a failed,
-cancelled or skipped validation run also blocks access to the production signing
-secrets.
+tagged commit and runs a read-only `provenance` job that checks out the tagged
+SHA with full history, requires `origin/master` to exist and fails unless
+`git merge-base --is-ancestor HEAD origin/master` succeeds. The publishing job
+declares `needs: [validate, provenance]` and runs in the `release` environment,
+so a failed, cancelled or skipped validation run, a tag on a commit outside
+`master`, or a missing environment approval all block access to the production
+signing secrets.
 
 Validation covers `make check` (formatting, vet, race tests and Terraform
 lifecycle tests), module tidiness, generated-documentation drift, `make build`,
@@ -55,9 +59,14 @@ commit signing and from SSH keys.
   maintainer: an encrypted export outside the repository plus an independent
   encrypted backup. No private material is committed, logged or pasted into an
   issue.
-- Production values live in the repository secrets `GPG_PRIVATE_KEY`,
-  `GPG_PASSPHRASE` and `GPG_FINGERPRINT`. The release job aborts while any of them
-  is empty.
+- Production values live in the secrets of the `release` environment:
+  `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` and `GPG_FINGERPRINT`. Repository-level
+  copies are removed once the environment holds them. The release job checks the
+  three by name before writing any file or importing the key, and aborts while
+  any of them is empty; no value is printed. Before GoReleaser runs it signs a
+  private copy of `LICENSE` and verifies that signature against
+  `docs/guides/signing-key.asc` in a clean keyring, so a key that does not match
+  the published public key fails early.
 - `docs/guides/signing-key.asc` carries the matching public key so consumers can
   verify a release; replace it together with the registry copy when the key is
   renewed. Keep the old public key available for versions signed with it.
@@ -80,16 +89,30 @@ commit signing and from SSH keys.
       [CONTRIBUTING.md](CONTRIBUTING.md#overlap-with-the-official-provider)).
 - [ ] The signing key is unexpired, registered in both registry accounts, and its
       fingerprint matches `docs/guides/signing-key.asc`.
+- [ ] The `release` environment holds the three signing secrets, no
+      repository-level copies remain, and its reviewers can approve a run.
 - [ ] `docs/` describes only consumer-facing behaviour.
 
 ## Tag and publish
 
+Tag only a commit that is already reachable from `master`, and record the SHA and
+the pushing identity before pushing:
+
 ```sh
 git switch master
 git pull
+git merge-base --is-ancestor HEAD origin/master   # 0: HEAD is on master
+git rev-parse HEAD                                # SHA checked by the provenance job
 git tag v0.x.0
 git push origin v0.x.0
 ```
+
+Pushing the tag starts the Release workflow. The `provenance` job repeats the
+ancestry check against `origin/master` and `validate` re-runs CI; the publishing
+job then requests the `release` environment and does not start until a reviewer
+approves it. The run page shows the tagged commit and the identity that pushed
+it: confirm both before approving. When the maintainer is the only reviewer, the
+approval is their own manual gate, not an independent second review.
 
 GoReleaser marks `-rc` tags as prereleases and stable tags as stable releases.
 Both registries ingest the GitHub release, so confirm the version appears in
@@ -97,6 +120,20 @@ Terraform and OpenTofu with all six platforms before announcing it. The Terrafor
 Registry only ingests releases signed by the key registered on the provider
 account; the OpenTofu Registry requires the provider to be registered once through
 its web form.
+
+## Blocking and recovery
+
+- A release can be blocked by cancelling its workflow run or by withholding
+  approval on the `release` environment: the publishing job never starts without
+  approval, and once the environment is restricted to `v*` tags a tag outside
+  that pattern cannot request it.
+- If the run fails before publication, fix the cause and re-run the workflow for
+  the same tag, or push a new tag when the version itself was wrong. Recovery
+  reads the signing values from the `release` environment only: repository-level
+  secrets are never restored, and a missing value aborts the job before any key
+  is imported.
+- A published version is never replaced, re-tagged or overwritten; a defect found
+  afterwards is corrected in the next version.
 
 ## After publishing
 

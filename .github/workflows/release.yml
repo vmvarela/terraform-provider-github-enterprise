@@ -7,9 +7,23 @@ permissions:
 jobs:
   validate:
     uses: ./.github/workflows/ci.yml
-  release:
-    needs: validate
+  provenance:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the tag commit belongs to master
+        run: |
+          git rev-parse --verify --quiet origin/master >/dev/null
+          git merge-base --is-ancestor HEAD origin/master
+  release:
+    needs: [validate, provenance]
+    runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:
@@ -28,11 +42,21 @@ jobs:
           GPG_FINGERPRINT: ${{ secrets.GPG_FINGERPRINT }}
         run: |
           test -n "$GPG_PRIVATE_KEY"
+          test -n "$GPG_PASSPHRASE"
           test -n "$GPG_FINGERPRINT"
           umask 077
+          mkdir -p "$RUNNER_TEMP/signing-check"
           printf '%s' "$GPG_PASSPHRASE" > "$RUNNER_TEMP/gpg-passphrase"
+          cp LICENSE "$RUNNER_TEMP/signing-check/LICENSE"
           printf '%s' "$GPG_PRIVATE_KEY" | gpg --batch --import
-          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/gpg-passphrase" --local-user "$GPG_FINGERPRINT" --detach-sign --output "$RUNNER_TEMP/signing-check.sig" LICENSE
+          gpg --batch --yes --pinentry-mode loopback --passphrase-file "$RUNNER_TEMP/gpg-passphrase" --local-user "$GPG_FINGERPRINT" --detach-sign --output "$RUNNER_TEMP/signing-check/LICENSE.sig" "$RUNNER_TEMP/signing-check/LICENSE"
+          python3 - "$RUNNER_TEMP/signing-check/LICENSE" "$GPG_FINGERPRINT" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          from verify_release import verify_signature
+          verify_signature(Path(sys.argv[1]), Path("docs/guides/signing-key.asc"), sys.argv[2])
+          PY
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           version: v2.18.3
@@ -43,4 +67,4 @@ jobs:
           GPG_PASSPHRASE_FILE: ${{ runner.temp }}/gpg-passphrase
       - name: Remove signing passphrase
         if: always()
-        run: rm -f "$RUNNER_TEMP/gpg-passphrase" "$RUNNER_TEMP/signing-check.sig"
+        run: rm -rf "$RUNNER_TEMP/signing-check" "$RUNNER_TEMP/gpg-passphrase"
