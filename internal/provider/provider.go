@@ -39,7 +39,7 @@ func (p *enterpriseProvider) Metadata(_ context.Context, _ provider.MetadataRequ
 }
 
 func (p *enterpriseProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
-	resp.Schema = schema.Schema{MarkdownDescription: "Manages GitHub Enterprise Cloud teams and cost centers alongside integrations/github. Set `provider = github-enterprise` on every resource and data source to select this provider explicitly.", Attributes: map[string]schema.Attribute{
+	resp.Schema = schema.Schema{MarkdownDescription: "Manages GitHub Enterprise Cloud teams, cost centers, budgets and secret scanning patterns alongside integrations/github, with read-only data sources for usage queries and SCIM directory data. Set `provider = github-enterprise` on every resource and data source to select this provider explicitly.", Attributes: map[string]schema.Attribute{
 		"token":       schema.StringAttribute{Optional: true, Sensitive: true, MarkdownDescription: "Classic PAT or enterprise GitHub App access token. Cost centers require manage_billing:enterprise for a classic PAT; App Enterprise billing permission is not generally available, so verify availability and required operations before using an App. Defaults to GITHUB_ENTERPRISE_TOKEN, then GITHUB_TOKEN. Prefer environment variables to keep credentials out of configuration."},
 		"base_url":    schema.StringAttribute{Optional: true, MarkdownDescription: "API base URL. Defaults to GITHUB_ENTERPRISE_BASE_URL, then https://api.github.com/. Supports dedicated api.SUBDOMAIN.ghe.com endpoints."},
 		"api_version": schema.StringAttribute{Optional: true, MarkdownDescription: "GitHub API version. Defaults to 2026-03-10."},

@@ -25,6 +25,13 @@ data "github_enterprise_cost_centers" "example" {
 | Attribute | Type | Requirement | Description |
 | --- | --- | --- | --- |
 | `cost_centers` | `list(object)` | Read-only | Cost centers in API order. |
+| `cost_centers.azure_subscription` | `String` | Read-only | Linked Azure subscription ID, or null. |
+| `cost_centers.cost_center_id` | `String` | Read-only | Opaque cost center ID. |
+| `cost_centers.name` | `String` | Read-only | Cost center name. |
+| `cost_centers.resources` | `list(object)` | Read-only | Raw assignments as returned by GitHub, in API order. Type values are not interpreted, so unknown types are exposed as-is. |
+| `cost_centers.resources.name` | `String` | Read-only | Resource identifier as returned by GitHub. |
+| `cost_centers.resources.type` | `String` | Read-only | GitHub resource type, for example User, Org, Repo or Team. |
+| `cost_centers.state` | `String` | Read-only | State reported by GitHub, or null when omitted. |
 | `enterprise_slug` | `String` | Optional | Enterprise account slug. Defaults to the provider-level enterprise_slug. |
 | `id` | `String` | Read-only | enterprise_slug:state. |
 | `state` | `String` | Optional | Filter: active (default) or deleted. |

@@ -30,6 +30,8 @@ data "github_enterprise_cost_center" "example" {
 | `id` | `String` | Read-only | enterprise_slug:cost_center_id. |
 | `name` | `String` | Read-only | Cost center name. |
 | `resources` | `list(object)` | Read-only | Raw assignments as returned by GitHub, in API order. Type values are not interpreted, so unknown types are exposed as-is. |
+| `resources.name` | `String` | Read-only | Resource identifier as returned by GitHub. |
+| `resources.type` | `String` | Read-only | GitHub resource type, for example User, Org, Repo or Team. |
 | `state` | `String` | Read-only | State reported by GitHub, or null when omitted. |
 
 See the [provider guide](https://github.com/vmvarela/terraform-provider-github-enterprise#authentication) for authentication, ownership and compatibility requirements.

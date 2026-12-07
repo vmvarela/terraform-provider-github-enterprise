@@ -28,5 +28,11 @@ data "github_enterprise_scim_users" "example" {
 | `filter` | `String` | Optional | One SCIM filter passed to GitHub unchanged. Supports user externalId, id, displayName and userName; active filters and multiple filters are not supported. |
 | `id` | `String` | Read-only | Deterministic query identity: enterprise_slug:users, plus the escaped filter when set. |
 | `users` | `list(object)` | Read-only | SCIM users in API order. Each entry has the raw scim_user_id, IdP external_id, display_name, user_name (not necessarily the GitHub login), family_name (SCIM name.familyName) and active flag; empty strings read as null. Explicit active=false is preserved. family_name is not a supported SCIM filter, so select on it with a for expression after listing. |
+| `users.active` | `Bool` | Read-only | SCIM active flag. An explicit false is preserved; go-github types this as a plain bool, so an omitted flag also reads as false. |
+| `users.display_name` | `String` | Read-only | SCIM displayName, or null when omitted. |
+| `users.external_id` | `String` | Read-only | IdP externalId, or null when omitted. |
+| `users.family_name` | `String` | Read-only | SCIM name.familyName, or null when the IdP omits it. go-github types this as a plain string, so an empty value also reads as null. GitHub does not support filtering by it; filter the list in configuration instead. |
+| `users.scim_user_id` | `String` | Read-only | Opaque, case-sensitive raw SCIM user ID. |
+| `users.user_name` | `String` | Read-only | SCIM userName, which is not necessarily the normalized GitHub login; null when omitted. |
 
 See the [provider guide](https://github.com/vmvarela/terraform-provider-github-enterprise#authentication) for authentication, ownership and compatibility requirements.
