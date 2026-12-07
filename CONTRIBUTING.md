@@ -125,6 +125,22 @@ Suites and required fixtures:
   `<ORG_A>,<ORG_B>`, confirming both are dedicated test organizations. Exercises
   assignment drift reconciliation, authoritative set removal (`[A,B]` → `[A]`), the
   empty set and resource deletion on the test-created team only.
+- `TestAccTeamGroupLink`: additionally requires
+  `GITHUB_ENTERPRISE_TEST_IDP_GROUP_A=<scim-group-id>`,
+  `GITHUB_ENTERPRISE_TEST_IDP_GROUP_B=<scim-group-id>` (distinct) and
+  `GITHUB_ENTERPRISE_TEST_IDP_USER=<username>`, each repeated exactly in its
+  matching `_CONFIRM` variable (`GITHUB_ENTERPRISE_TEST_IDP_*_CONFIRM`) in the
+  same command; empty, equal or unconfirmed fixtures are refused before any
+  request. Verifies both IdP groups by SCIM read first, captures the team
+  baseline before creation, accepts only a new positive ID absent from that
+  baseline, resolves the team by identity before every update and teardown,
+  and adds an approved direct member to the test-created team before any
+  link. It then links group A, applies an innocuous update, switches to group
+  B and unlinks with `group_id = ""`, reading the team after each transition
+  and logging whether the direct member is present, absent or inconclusive —
+  an observation for the live record, never an assertion about GitHub's
+  semantics. **Status: prepared but never executed against a real enterprise;
+  no live result is recorded for this suite.**
 - `TestAccCostCenter`: creates a uniquely named cost center, reads both cost-center
   data sources, renames it, imports it and checks its stable opaque ID. Destroy
   archives it; **each run leaves an archived record**, not a hard-deleted object.
