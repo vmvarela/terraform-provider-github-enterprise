@@ -10,17 +10,15 @@ never publishes one. `.github/workflows/release.yml` calls `ci.yml` from the
 tagged commit and runs a read-only `provenance` job that checks out the tagged
 SHA with full history, requires `origin/master` to exist and fails unless
 `git merge-base --is-ancestor HEAD origin/master` succeeds. The publishing job
-declares `needs: [validate, provenance]` and runs in the `release` environment,
-so a failed, cancelled or skipped validation run, a tag on a commit outside
-`master`, or a missing environment approval all block access to the production
-signing secrets.
+declares `needs: [validate, provenance]`, so a failed, cancelled or skipped
+validation run or a tag on a commit outside `master` aborts before any signing
+secret is used.
 
 The `provenance` job proves ancestry only for an honest tag: the workflow file
 it runs is read from the tag's own commit, so a tag pointing at a modified
-workflow is not caught by this check. The gates that make it trustworthy are
+workflow is not caught by this check. The gate that makes it trustworthy is
 external to the workflow — an active ruleset restricting who may create `v*`
-tags, and the required approval on the `release` environment — and both must
-exist on the repository before this job is relied on.
+tags — and it must exist on the repository before this job is relied on.
 
 Validation covers `make check` (formatting, vet, race tests and Terraform
 lifecycle tests), module tidiness, generated-documentation drift, `make build`,
@@ -65,13 +63,12 @@ commit signing and from SSH keys.
 - User ID `Victor M. Varela (GitHub Enterprise provider release) <vmvarela@gmail.com>`.
   The key is `3610 065D B825 0D31 A49E  C0D5 2845 88A6 1CDA 90B9`, valid until
   2027-10-23. That fingerprint identifies it in the registry account settings.
-- The private key, its passphrase and the revocation certificate stay with the
-  maintainer: an encrypted export outside the repository plus an independent
+- The private key, its passphrase and the revocation certificate must stay with
+  the maintainer: an encrypted export outside the repository plus an independent
   encrypted backup. No private material is committed, logged or pasted into an
   issue.
-- Production values live in the secrets of the `release` environment:
-  `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` and `GPG_FINGERPRINT`. Repository-level
-  copies are removed once the environment holds them. The release job checks the
+- Production values live in the repository secrets `GPG_PRIVATE_KEY`,
+  `GPG_PASSPHRASE` and `GPG_FINGERPRINT`. The release job checks the
   three by name before writing any file or importing the key, and aborts while
   any of them is empty; no value is printed. Before GoReleaser runs it signs a
   private copy of `LICENSE` and verifies that signature against
@@ -99,8 +96,8 @@ commit signing and from SSH keys.
       [CONTRIBUTING.md](CONTRIBUTING.md#overlap-with-the-official-provider)).
 - [ ] The signing key is unexpired, registered in both registry accounts, and its
       fingerprint matches `docs/guides/signing-key.asc`.
-- [ ] The `release` environment holds the three signing secrets, no
-      repository-level copies remain, and its reviewers can approve a run.
+- [ ] The repository holds the three signing secrets, and the passphrase is
+      recoverable (password manager), so the key can be backed up or rotated.
 - [ ] `docs/` describes only consumer-facing behaviour.
 
 ## Tag and publish
@@ -119,10 +116,8 @@ git push origin v0.x.0
 
 Pushing the tag starts the Release workflow. The `provenance` job repeats the
 ancestry check against `origin/master` and `validate` re-runs CI; the publishing
-job then requests the `release` environment and does not start until a reviewer
-approves it. The run page shows the tagged commit and the identity that pushed
-it: confirm both before approving. When the maintainer is the only reviewer, the
-approval is their own manual gate, not an independent second review.
+job starts only after both succeed. The run page shows the tagged commit and the
+identity that pushed it: confirm both before the run proceeds.
 
 Runs for the same tag are serialised and never cancelled in flight. The job
 refuses to start if a release or a draft already exists for the tag, then lets
@@ -131,7 +126,7 @@ checks that the built version matches the tag, confirms the draft with
 `gh release view`, downloads the assets to a fresh temporary directory and
 verifies them there: exactly the nine expected files, the manifest and
 checksums as uploaded, and the detached signature against
-`docs/guides/signing-key.asc` and the environment fingerprint. Only then does
+`docs/guides/signing-key.asc` and the repository fingerprint. Only then does
 it publish that same draft with `gh release edit --draft=false --verify-tag`
 and confirm the release is public, keeps its stable or `-rc` state and carries
 the expected asset names with digests matching the verified download.
@@ -144,18 +139,15 @@ its web form.
 
 ## Blocking and recovery
 
-- A release can be blocked by cancelling its workflow run or by withholding
-  approval on the `release` environment: the publishing job never starts without
-  approval, and once the environment is restricted to `v*` tags a tag outside
-  that pattern cannot request it.
+- A release can be blocked by cancelling its workflow run before publication:
+  the publishing job starts only after validation, provenance and the signing
+  preflight pass.
 - Before publication the release exists only as a draft. After a failure, fix
   the cause; a re-run for the same tag stops at the pre-publication check while
   that draft exists, so the maintainer first confirms nothing was published and
   then deletes the draft, or pushes a new tag when the version itself was
-  wrong. Recovery never republishes a version or replaces assets automatically
-  and reads the signing values from the `release` environment only:
-  repository-level secrets are never restored, and a missing value aborts the
-  job before any key is imported.
+  wrong. Recovery never republishes a version or replaces assets automatically,
+  and a missing signing value aborts the job before any key is imported.
 - A published version is never replaced, re-tagged or overwritten; a defect found
   afterwards is corrected in the next version. A failed check after publication
   is reported as an incident and investigated without unpublishing, replacing

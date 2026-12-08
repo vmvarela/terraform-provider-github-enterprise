@@ -26,7 +26,6 @@ jobs:
   release:
     needs: [validate, provenance]
     runs-on: ubuntu-latest
-    environment: release
     permissions:
       contents: write
     steps:
