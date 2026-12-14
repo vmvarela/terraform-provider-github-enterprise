@@ -10,25 +10,47 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/plancheck"
 )
 
-// TestAccCopilotSeatsDataSource performs one confirmed, plan-only read. The
-// plan contains personal seat details, so the test checks only the aggregate
-// count and refuses to persist Terraform's working directory.
+var unsafeAccOutputSettings = []string{
+	"TF_ACC_PERSIST_WORKING_DIR",
+	"TF_LOG", "TF_LOG_PATH", "TF_LOG_CORE", "TF_LOG_PROVIDER", "TF_LOG_SDK",
+	"TF_LOG_SDK_HELPER_RESOURCE", "TF_LOG_SDK_PROTO_DATA_DIR",
+	"TF_ACC_LOG", "TF_ACC_LOG_PATH", "TF_LOG_PATH_MASK",
+}
+
+func unsafeAccOutputSetting() string {
+	for _, key := range unsafeAccOutputSettings {
+		if os.Getenv(key) != "" {
+			return key
+		}
+	}
+	return ""
+}
+
+func TestCopilotSeatsLiveOutputGuardRejectsSensitiveSettings(t *testing.T) {
+	for _, key := range []string{"TF_ACC_PERSIST_WORKING_DIR", "TF_LOG_SDK_PROTO_DATA_DIR"} {
+		t.Run(key, func(t *testing.T) {
+			for _, setting := range unsafeAccOutputSettings {
+				t.Setenv(setting, "")
+			}
+			t.Setenv(key, "enabled")
+			if got := unsafeAccOutputSetting(); got != key {
+				t.Fatalf("unsafeAccOutputSetting() = %q, want %q", got, key)
+			}
+		})
+	}
+}
+
+// TestAccCopilotSeatsDataSource performs a confirmed, plan-only test. Its plans
+// may contain personal seat details, so it checks only the aggregate count and
+// refuses to persist Terraform's working directory.
 func TestAccCopilotSeatsDataSource(t *testing.T) {
 	enterprise := liveGate(t)
 	organization := liveFixture(t, "GITHUB_ENTERPRISE_TEST_COPILOT_ORGANIZATION")
 	if organization == "" {
 		t.Skip("Set GITHUB_ENTERPRISE_TEST_COPILOT_ORGANIZATION and its _CONFIRM variable to run this read-only test")
 	}
-	if os.Getenv("TF_ACC_PERSIST_WORKINGDIR") != "" {
-		t.Fatal("TF_ACC_PERSIST_WORKINGDIR must be unset; this test plan contains personal seat details")
-	}
-	for _, key := range []string{
-		"TF_LOG", "TF_LOG_PATH", "TF_LOG_CORE", "TF_LOG_PROVIDER", "TF_LOG_SDK",
-		"TF_LOG_SDK_HELPER_RESOURCE", "TF_ACC_LOG", "TF_ACC_LOG_PATH", "TF_LOG_PATH_MASK",
-	} {
-		if os.Getenv(key) != "" {
-			t.Fatalf("%s must be unset; Terraform trace output can contain personal seat details", key)
-		}
+	if key := unsafeAccOutputSetting(); key != "" {
+		t.Fatalf("%s must be unset; Terraform trace or persisted output can contain personal seat details", key)
 	}
 	requireTerraform(t)
 	t.Setenv("TF_ACC_PROVIDER_HOST", "registry.terraform.io")

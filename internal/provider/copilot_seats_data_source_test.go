@@ -79,15 +79,35 @@ func TestCopilotSeatsDataSourceRejectsMatchingRecordWithoutAssignee(t *testing.T
 	}
 }
 
-func TestOrganizationLoginRuleRejectsSurroundingWhitespace(t *testing.T) {
-	for value, wantError := range map[string]bool{"octo-org": false, " octo-org": true, "octo-org ": true} {
-		var resp validator.StringResponse
-		organizationLoginRule().ValidateString(context.Background(), validator.StringRequest{
-			ConfigValue: types.StringValue(value),
-		}, &resp)
-		if resp.Diagnostics.HasError() != wantError {
-			t.Errorf("%q: hasError=%t, want %t", value, resp.Diagnostics.HasError(), wantError)
-		}
+func TestOrganizationLoginRule(t *testing.T) {
+	valid39 := strings.Repeat("a", 39)
+	for _, test := range []struct {
+		value     string
+		wantError bool
+	}{
+		{value: "octo-org"},
+		{value: "Octo-Org1"},
+		{value: valid39},
+		{value: "", wantError: true},
+		{value: " octo-org", wantError: true},
+		{value: "octo-org ", wantError: true},
+		{value: "octo org", wantError: true},
+		{value: "https://github.com/octo-org", wantError: true},
+		{value: "octo-org/path", wantError: true},
+		{value: "-octo-org", wantError: true},
+		{value: "octo-org-", wantError: true},
+		{value: "octo--org", wantError: true},
+		{value: strings.Repeat("a", 40), wantError: true},
+	} {
+		t.Run(test.value, func(t *testing.T) {
+			var resp validator.StringResponse
+			organizationLoginRule().ValidateString(context.Background(), validator.StringRequest{
+				ConfigValue: types.StringValue(test.value),
+			}, &resp)
+			if resp.Diagnostics.HasError() != test.wantError {
+				t.Errorf("%q: hasError=%t, want %t", test.value, resp.Diagnostics.HasError(), test.wantError)
+			}
+		})
 	}
 }
 
