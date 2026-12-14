@@ -1,6 +1,6 @@
 # Terraform Provider for GitHub Enterprise
 
-Use Terraform or OpenTofu to manage GitHub Enterprise Cloud teams, cost centers, budgets and secret scanning custom patterns without taking over your repositories and organizations. Keep those in [`integrations/github`](https://registry.terraform.io/providers/integrations/github/latest/docs); use this provider for the enterprise-level gaps.
+Use Terraform or OpenTofu to manage GitHub Enterprise Cloud teams, cost centers, budgets and secret scanning custom patterns, and to read Copilot seat assignments, without taking over your repositories and organizations. Keep those in [`integrations/github`](https://registry.terraform.io/providers/integrations/github/latest/docs); use this provider for the enterprise-level gaps.
 
 Version **0.1.0** supports enterprise teams, direct membership and organization assignments. Version **0.2.0** adds cost centers and their billing assignments. Check [releases](https://github.com/vmvarela/terraform-provider-github-enterprise/releases) for published builds. GitHub Enterprise Server is not supported.
 
@@ -35,18 +35,24 @@ only the user assignments of one cost center, and `family_name`
 (`SCIM name.familyName`) on the `scim_user` and `scim_users` data sources
 (PR #68).
 
+Version **0.10.0** adds the read-only
+[`github_enterprise_copilot_seats`](docs/data-sources/copilot_seats.md) data
+source. It filters enterprise seat assignments by organization; `total_seats`
+counts returned assignment records, not unique enterprise billable seats. The
+endpoint is in public preview and may change.
+
 Start with the [quickstart](docs/guides/quickstart.md) if you want one page from token to a working team.
 
 ## Create a team
 
-Use a published 0.9.x release for this example. Save it as `main.tf`, replace `my-enterprise` with your enterprise slug, and set a token as described under [Authentication](#authentication). The team starts without organization assignments:
+Use a published 0.10.x release for this example. Save it as `main.tf`, replace `my-enterprise` with your enterprise slug, and set a token as described under [Authentication](#authentication). The team starts without organization assignments:
 
 ```hcl
 terraform {
   required_providers {
     github-enterprise = {
       source  = "vmvarela/github-enterprise"
-      version = "~> 0.9.0"
+      version = "~> 0.10.0"
     }
   }
 }
@@ -70,7 +76,7 @@ terraform init
 terraform plan
 ```
 
-Use `tofu` instead of `terraform` for OpenTofu. The constraint stays within 0.9.x. Commit the lock file: it pins the exact package version and hashes Terraform selected, so a later `init` reinstalls the same bytes instead of whatever the registry serves that day, and a tampered download fails verification. See the [complete example](examples/complete) for both providers, membership and organization assignments in one configuration.
+Use `tofu` instead of `terraform` for OpenTofu. The constraint stays within 0.10.x. Commit the lock file: it pins the exact package version and hashes Terraform selected, so a later `init` reinstalls the same bytes instead of whatever the registry serves that day, and a tampered download fails verification. See the [complete example](examples/complete) for both providers, membership and organization assignments in one configuration.
 
 **Keep `provider = github-enterprise` on every resource and data source.** The `github_enterprise_` prefix otherwise makes Terraform select `integrations/github`, which shares that prefix.
 
@@ -86,6 +92,7 @@ Set `GITHUB_ENTERPRISE_TOKEN` in your shell rather than putting a token in confi
 - **Budgets:** use the same `manage_billing:enterprise` classic PAT. An organization administrator can manage organization and repository budgets; enterprise, cost-center and user scopes need an enterprise owner or billing manager. Fine-grained tokens are not supported.
 - **Billing usage:** read-only. Use an enterprise owner or billing manager, an organization owner in the enterprise, or a custom role with read access to enterprise billing. App installation tokens with read enterprise billing are documented for these endpoints but not live-validated here.
 - **SCIM:** requires Enterprise Managed Users. Use a setup-user classic PAT with `scim:enterprise`, or another enterprise owner's classic PAT with `admin:enterprise` for GET requests. GitHub also documents App user and installation tokens with **Enterprise SCIM: read**, not live-validated here. Fine-grained PAT support is not asserted. See [GitHub's SCIM authentication requirements](https://docs.github.com/en/enterprise-cloud@latest/rest/enterprise-admin/scim#authentication).
+- **Copilot seats:** read-only. Fine-grained tokens need **Enterprise Copilot license management: read** or **Enterprise administration: read**; classic PATs need `manage_billing:copilot` or `read:enterprise`. Only enterprise owners and billing managers can view seats across child organizations and enterprise teams.
 - **GitHub Apps:** supply an already-issued token; this provider does not mint or refresh it. Team resources require **Enterprise teams: read** or **write**; direct membership is not compatible with GitHub App access tokens (see **Direct membership** above). The App flow is not live-validated, and [App billing access is not generally available](https://docs.github.com/en/enterprise-cloud@latest/rest/billing/cost-centers#authentication). Permission tables alone do not prove your enterprise can grant that access.
 - **Secret scanning patterns:** use a classic PAT with `admin:enterprise`, held by an enterprise owner. GitHub creates the pattern as `unpublished` and the API cannot publish it, so publish it from the enterprise secret scanning settings in the GitHub UI, where push protection for it is also configured. Destroying the resource deletes the pattern and, by default, resolves its alerts; `post_delete_action = "delete_alerts"` deletes them irreversibly instead.
 

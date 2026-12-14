@@ -8,8 +8,8 @@ description: |-
 
 This provider manages GitHub Enterprise Cloud objects that `integrations/github`
 does not: enterprise teams, their members and organization assignments, read-only
-SCIM lookups, cost centers and billing budgets. Both providers can live in the same
-configuration.
+SCIM and Copilot seat lookups, cost centers and billing budgets. Both providers
+can live in the same configuration.
 
 ## 1. Authenticate
 
@@ -36,7 +36,7 @@ terraform {
   required_providers {
     github-enterprise = {
       source  = "vmvarela/github-enterprise"
-      version = "~> 0.9.0"
+      version = "~> 0.10.0"
     }
   }
 }
