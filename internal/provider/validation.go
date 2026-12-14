@@ -43,6 +43,14 @@ func nameRule() validator.String {
 	return stringRule{"Must contain 1 to 255 characters and cannot be blank.", func(s string) bool { return strings.TrimSpace(s) != "" && len([]rune(s)) <= 255 }}
 }
 
+var organizationLoginPattern = regexp.MustCompile(`^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$`)
+
+func organizationLoginRule() validator.String {
+	return stringRule{"Must be a GitHub organization login of 1 to 39 ASCII letters or digits, with single internal hyphens only.", func(s string) bool {
+		return len(s) <= 39 && organizationLoginPattern.MatchString(s)
+	}}
+}
+
 // enterpriseSlugPattern is the slug shape GitHub accepts; the provider
 // validates environment-supplied values with it too.
 var enterpriseSlugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
