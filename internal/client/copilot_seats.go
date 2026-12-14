@@ -14,6 +14,7 @@ import (
 
 // CopilotEnterpriseSeat is one enterprise seat detail, including its granting organization.
 type CopilotEnterpriseSeat struct {
+	AssigneePresent         bool
 	UserID                  int64
 	Login                   string
 	Organization            *string
@@ -64,9 +65,7 @@ func (c *Client) CopilotEnterpriseSeats(ctx context.Context, enterprise string) 
 		for _, raw := range out.Seats {
 			var wire copilotSeatWire
 			if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &wire) != nil ||
-				wire.Assignee == nil || wire.Assignee.ID == nil || *wire.Assignee.ID <= 0 ||
-				wire.Assignee.Login == nil || *wire.Assignee.Login == "" || wire.CreatedAt == "" ||
-				len(wire.Organization) == 0 {
+				wire.CreatedAt == "" || len(wire.Organization) == 0 {
 				return nil, 0, fmt.Errorf("GitHub returned an incomplete Copilot seat")
 			}
 			var org *string
@@ -77,17 +76,30 @@ func (c *Client) CopilotEnterpriseSeats(ctx context.Context, enterprise string) 
 				}
 				org = value.Login
 			}
-			items = append(items, &CopilotEnterpriseSeat{
-				UserID: *wire.Assignee.ID, Login: *wire.Assignee.Login, Organization: org,
-				PlanType: wire.PlanType, CreatedAt: wire.CreatedAt,
+			seat := &CopilotEnterpriseSeat{
+				Organization: org,
+				PlanType:     wire.PlanType, CreatedAt: wire.CreatedAt,
 				PendingCancellationDate: wire.PendingCancellationDate,
-			})
+			}
+			if wire.Assignee != nil {
+				seat.AssigneePresent = true
+				if wire.Assignee.ID != nil {
+					seat.UserID = *wire.Assignee.ID
+				}
+				if wire.Assignee.Login != nil {
+					seat.Login = *wire.Assignee.Login
+				}
+			}
+			items = append(items, seat)
 		}
 		next, err := nextPage(resp, page)
 		return items, next, err
 	})
 	if err != nil {
 		return nil, 0, err
+	}
+	if total > 0 && len(seats) == 0 {
+		return nil, 0, fmt.Errorf("GitHub returned a positive Copilot seats total with no seat details")
 	}
 	return seats, total, nil
 }

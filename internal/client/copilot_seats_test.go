@@ -26,10 +26,10 @@ func TestCopilotEnterpriseSeatsPagesAndPreservesFields(t *testing.T) {
 	if err != nil || len(got) != 2 || total != 1 || calls != 2 {
 		t.Fatalf("got=%+v total=%d calls=%d err=%v", got, total, calls, err)
 	}
-	if got[0].Organization != nil || got[0].PendingCancellationDate == nil || *got[0].PendingCancellationDate != "2026-02-01" {
+	if !got[0].AssigneePresent || got[0].Organization != nil || got[0].PendingCancellationDate == nil || *got[0].PendingCancellationDate != "2026-02-01" {
 		t.Fatalf("fields not preserved: %+v", got[0])
 	}
-	if got[1].Organization == nil || *got[1].Organization != "octo-org" || got[1].UserID != 8 {
+	if !got[1].AssigneePresent || got[1].Organization == nil || *got[1].Organization != "octo-org" || got[1].UserID != 8 {
 		t.Fatalf("fields not decoded: %+v", got[1])
 	}
 }
@@ -42,12 +42,38 @@ func TestCopilotEnterpriseSeatsEmptyList(t *testing.T) {
 	}
 }
 
+func TestCopilotEnterpriseSeatsRejectsPositiveTotalWithoutDetails(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"total_seats":1,"seats":[]}`)
+	})
+	got, _, err := c.CopilotEnterpriseSeats(context.Background(), "acme")
+	if err == nil || got != nil {
+		t.Fatalf("got=%v err=%v; expected positive total with no details to fail", got, err)
+	}
+}
+
+func TestCopilotEnterpriseSeatsPreservesMissingAssigneeForOrganizationFiltering(t *testing.T) {
+	for _, seat := range []string{
+		`{"assignee":null,"organization":null,"created_at":"now"}`,
+		`{"organization":{"login":"other-org"},"created_at":"now"}`,
+	} {
+		t.Run(seat, func(t *testing.T) {
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprintf(w, `{"total_seats":1,"seats":[%s]}`, seat)
+			})
+			got, _, err := c.CopilotEnterpriseSeats(context.Background(), "acme")
+			if err != nil || len(got) != 1 || got[0].AssigneePresent {
+				t.Fatalf("got=%+v err=%v; expected row preserved for caller filtering", got, err)
+			}
+		})
+	}
+}
+
 func TestCopilotEnterpriseSeatsRejectsIncompleteSeat(t *testing.T) {
 	for _, seat := range []string{
-		`{"organization":null,"created_at":"now"}`,
 		`{"assignee":{"id":"bad","login":"octocat"},"organization":null,"created_at":"now"}`,
-		`{"assignee":{"id":1},"organization":null,"created_at":"now"}`,
-		`{"assignee":{"id":1,"login":"octocat"},"created_at":"now"}`,
+		`{"assignee":false,"organization":null,"created_at":"now"}`,
+		`{"assignee":{"id":1},"created_at":"now"}`,
 		`{"assignee":{"id":1,"login":"octocat"},"organization":{},"created_at":"now"}`,
 		`{"assignee":{"id":1,"login":"octocat"},"organization":{"id":9},"created_at":"now"}`,
 		`{"assignee":{"id":1,"login":"octocat"},"organization":"octo-org","created_at":"now"}`,

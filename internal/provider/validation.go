@@ -42,6 +42,11 @@ func oneOf(values ...string) validator.String {
 func nameRule() validator.String {
 	return stringRule{"Must contain 1 to 255 characters and cannot be blank.", func(s string) bool { return strings.TrimSpace(s) != "" && len([]rune(s)) <= 255 }}
 }
+func organizationLoginRule() validator.String {
+	return stringRule{"Must contain 1 to 255 characters, cannot be blank, and cannot have surrounding whitespace.", func(s string) bool {
+		return s == strings.TrimSpace(s) && strings.TrimSpace(s) != "" && len([]rune(s)) <= 255
+	}}
+}
 
 // enterpriseSlugPattern is the slug shape GitHub accepts; the provider
 // validates environment-supplied values with it too.

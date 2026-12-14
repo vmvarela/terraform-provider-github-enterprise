@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -17,7 +18,8 @@ func TestCopilotSeatsDataSourceFiltersAndSortsByStableUserID(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"total_seats":4,"seats":[
 			{"assignee":{"id":8,"login":"other"},"organization":{"login":"elsewhere"},"created_at":"2026-01-03T00:00:00Z"},
-			{"assignee":{"id":9,"login":"team"},"organization":null,"created_at":"2026-01-04T00:00:00Z"},
+			{"assignee":null,"organization":{"login":"elsewhere"},"created_at":"2026-01-04T00:00:00Z"},
+			{"assignee":null,"organization":null,"created_at":"2026-01-05T00:00:00Z"},
 			{"assignee":{"id":7,"login":"octocat"},"organization":{"login":"octo-org"},"created_at":"2026-01-02T00:00:00Z","pending_cancellation_date":"2026-02-01"},
 			{"assignee":{"id":3,"login":"hubot"},"organization":{"login":"OCTO-ORG"},"plan_type":"business","created_at":"2026-01-01T00:00:00Z"}
 		]}`)
@@ -56,6 +58,36 @@ func TestCopilotSeatsDataSourceFiltersAndSortsByStableUserID(t *testing.T) {
 	}
 	if _, ok := first["activity"]; ok {
 		t.Fatal("activity telemetry must not be exposed")
+	}
+}
+
+func TestCopilotSeatsDataSourceRejectsMatchingRecordWithoutAssignee(t *testing.T) {
+	c := budgetTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"total_seats":1,"seats":[{"assignee":null,"organization":{"login":"octo-org"},"created_at":"2026-01-02T00:00:00Z"}]}`)
+	})
+	ds := &copilotSeatsDataSource{configuredDataSource{client: c}}
+	state, resp := readBudgetDataSource(t, ds, copilotSeatsDataModel{
+		Enterprise: types.StringValue("acme"), Organization: types.StringValue("octo-org"),
+		ID: types.StringNull(), TotalSeats: types.Int64Null(),
+		Seats: types.ListNull(types.ObjectType{AttrTypes: copilotSeatTypes}),
+	})
+	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "incomplete") {
+		t.Fatalf("diagnostics = %v", resp.Diagnostics)
+	}
+	if !state.Raw.IsNull() {
+		t.Fatal("wrote partial state after matching record without an assignee")
+	}
+}
+
+func TestOrganizationLoginRuleRejectsSurroundingWhitespace(t *testing.T) {
+	for value, wantError := range map[string]bool{"octo-org": false, " octo-org": true, "octo-org ": true} {
+		var resp validator.StringResponse
+		organizationLoginRule().ValidateString(context.Background(), validator.StringRequest{
+			ConfigValue: types.StringValue(value),
+		}, &resp)
+		if resp.Diagnostics.HasError() != wantError {
+			t.Errorf("%q: hasError=%t, want %t", value, resp.Diagnostics.HasError(), wantError)
+		}
 	}
 }
 
