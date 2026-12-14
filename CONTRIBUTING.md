@@ -82,8 +82,9 @@ reuses the CI workflow runs only the `ci.yml` jobs (`test`, `opentofu`,
 ## Live acceptance tests
 
 Live tests are opt-in and fail closed; pull-request CI never runs them. All suites
-except `TestAccSCIM` write to a real enterprise. Gate every invocation per command, with the confirmation
-in the same shell and never recorded in `.envrc` or shell profiles:
+except `TestAccSCIM` and `TestAccCopilotSeatsDataSource` write to a real
+enterprise. Gate every invocation per command, with the confirmation in the same
+shell and never recorded in `.envrc` or shell profiles:
 
 ```sh
 TF_ACC=1 GITHUB_ENTERPRISE_SLUG=my-test-enterprise \
@@ -108,6 +109,14 @@ Suites and required fixtures:
   it does not provision identities, change membership, link teams or run teardown.
   SCIM credentials differ from team credentials: see [Authentication](README.md#authentication).
   This suite passed read-only live on 2026-10-30; see the live evidence below.
+- `TestAccCopilotSeatsDataSource` is read-only and plan-only. It additionally
+  requires `GITHUB_ENTERPRISE_TEST_COPILOT_ORGANIZATION=<slug>` and
+  `GITHUB_ENTERPRISE_TEST_COPILOT_ORGANIZATION_CONFIRM` to match in the same
+  command, using an approved fixture.
+  It checks that the aggregate seat count is available and performs no writes or
+  teardown. Plans can contain personal seat details; do not persist or log them.
+  This suite passed read-only on 2026-12-14 against GitHub Enterprise Cloud;
+  sensitive fixture values and seat data are not recorded here.
 - `TestAccTeam` (core): creates a uniquely named `tf-acc-*` team, reads it through
   both team data sources, reconciles an out-of-band rename back to the configured
   name, renames it, clears its description, imports it and verifies the numeric ID
