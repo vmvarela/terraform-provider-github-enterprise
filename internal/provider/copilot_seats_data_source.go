@@ -2,7 +2,6 @@ package provider
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -77,11 +76,11 @@ func (d *copilotSeatsDataSource) Read(ctx context.Context, req datasource.ReadRe
 			continue
 		}
 		if !seat.AssigneePresent || seat.UserID <= 0 || strings.TrimSpace(seat.Login) == "" || seat.CreatedAt == "" {
-			resp.Diagnostics.AddError("Incomplete Copilot seat assignment", fmt.Sprintf("GitHub returned an incomplete Copilot seat assignment for organization %q.", data.Organization.ValueString()))
+			resp.Diagnostics.AddError("Incomplete Copilot seat assignment", "GitHub returned an incomplete Copilot seat assignment for the selected organization.")
 			return
 		}
 		if _, exists := seen[seat.UserID]; exists {
-			resp.Diagnostics.AddError("Duplicate Copilot seat assignment", fmt.Sprintf("GitHub returned more than one Copilot seat assignment for user_id %d in organization %q.", seat.UserID, data.Organization.ValueString()))
+			resp.Diagnostics.AddError("Duplicate Copilot seat assignment", "GitHub returned multiple Copilot seat assignments for the same user in the selected organization.")
 			return
 		}
 		seen[seat.UserID] = struct{}{}

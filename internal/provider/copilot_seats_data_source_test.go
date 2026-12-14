@@ -155,7 +155,7 @@ func TestCopilotSeatsDataSourceRejectsDuplicateOrgAssignments(t *testing.T) {
 		ID: types.StringNull(), TotalSeats: types.Int64Null(),
 		Seats: types.ListNull(types.ObjectType{AttrTypes: copilotSeatTypes}),
 	})
-	if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), "more than one") {
+	if !resp.Diagnostics.HasError() || resp.Diagnostics.Errors()[0].Summary() != "Duplicate Copilot seat assignment" {
 		t.Fatalf("diagnostics = %v", resp.Diagnostics)
 	}
 	if !state.Raw.IsNull() {
