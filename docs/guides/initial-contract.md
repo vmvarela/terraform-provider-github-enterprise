@@ -8,12 +8,13 @@ description: |-
 
 This page defines what each resource owns, how the provider behaves when GitHub
 returns incomplete data, and which compatibility commitments apply to the
-published release line, from the first 0.1.0 build through the current 0.9.x
+published release line, from the first 0.1.0 build through the current 0.10.x
 family. Release mechanics are covered by the
 [release verification guide](https://github.com/vmvarela/terraform-provider-github-enterprise/blob/master/docs/guides/releases.md).
 
 The provider complements `integrations/github` with enterprise teams, cost centers,
-billing budgets and secret scanning custom patterns missing from the official provider. Its source is `vmvarela/github-enterprise`, its
+billing budgets, Copilot seat assignments and secret scanning custom patterns
+missing from the official provider. Its source is `vmvarela/github-enterprise`, its
 local name is `github-enterprise`, and resource and data source types start with
 `github_enterprise_`. The prefix is shared with some official resources: every
 resource and data source must explicitly select `provider = github-enterprise`, or
@@ -44,10 +45,20 @@ Read-only data sources are `github_enterprise_team`, `github_enterprise_teams`,
 `github_enterprise_budget`, `github_enterprise_budgets`,
 `github_enterprise_billing_usage`, `github_enterprise_billing_usage_summary`,
 `github_enterprise_scim_group`, `github_enterprise_scim_groups`,
-`github_enterprise_scim_user` and `github_enterprise_scim_users`: fourteen in
+`github_enterprise_scim_user`, `github_enterprise_scim_users` and
+`github_enterprise_copilot_seats` (from v0.10.0): fifteen in
 total, matching the provider's `DataSources()` registry. A missing single team,
 membership, SCIM group or SCIM user is an error; list lookups may return empty
 collections. An existing membership reports `is_member = true`.
+
+## Copilot seat assignments (v0.10.0)
+
+The `github_enterprise_copilot_seats` data source reads enterprise seat
+assignments and returns records associated with the requested organization.
+Enterprise-team assignments without an organization are omitted, and results
+are sorted by stable `user_id`. Its `total_seats` counts the returned
+organization assignment records, not GitHub's enterprise-wide unique billable
+seats. This read-only endpoint is in public preview and may change.
 
 Secret scanning custom patterns are created `unpublished`: the API cannot
 publish them, so publish the pattern from the enterprise secret scanning
