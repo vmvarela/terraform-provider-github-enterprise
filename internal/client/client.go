@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 )
 
 const DefaultAPIVersion = "2026-03-10"
@@ -72,9 +72,8 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
-// apiVersionTransport applies the configured API version to every request,
-// including the ones go-github builds internally. Clone the request: transports
-// must not mutate what they are given.
+// apiVersionTransport sets the API version and prevents redirects, including
+// those to the same origin.
 type apiVersionTransport struct {
 	base    http.RoundTripper
 	version string
@@ -87,7 +86,11 @@ func (t apiVersionTransport) RoundTrip(r *http.Request) (*http.Response, error) 
 	if a := clone.Header.Get("Accept"); a == "" || a == "application/vnd.github.v3+json" {
 		clone.Header.Set("Accept", "application/vnd.github+json")
 	}
-	return t.base.RoundTrip(clone)
+	resp, err := t.base.RoundTrip(clone)
+	if resp != nil && resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		resp.Header.Del("Location")
+	}
+	return resp, err
 }
 
 func New(baseURL, token, version string) (*Client, error) {
@@ -112,13 +115,8 @@ func New(baseURL, token, version string) (*Client, error) {
 	u.Path = strings.TrimRight(u.Path, "/") + "/"
 	base := u.String()
 	api, err := github.NewClient(
-		github.WithHTTPClient(&http.Client{
-			Timeout: 60 * time.Second,
-			// Enterprise endpoints do not require redirects. Never replay privileged
-			// credentials against a redirect target supplied by a remote server.
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
-			Transport:     apiVersionTransport{base: http.DefaultTransport, version: version},
-		}),
+		github.WithTimeout(60*time.Second),
+		github.WithTransport(apiVersionTransport{base: http.DefaultTransport, version: version}),
 		github.WithAuthToken(token),
 		// WithURLs, not WithEnterpriseURLs: the latter rewrites the path to
 		// /api/v3/ and this provider targets GitHub Enterprise Cloud base URLs.
