@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 )
 
 // CustomPattern is one enterprise secret scanning custom pattern. The provider
@@ -91,30 +91,38 @@ func (c *Client) CreateCustomPattern(ctx context.Context, enterprise string, in 
 	return p, nil
 }
 
-// ListCustomPatterns follows the page links with per_page=100. There is no
-// state filter: unpublished patterns must be readable for drift detection.
+// ListCustomPatterns includes unpublished patterns for drift detection.
 func (c *Client) ListCustomPatterns(ctx context.Context, enterprise string) ([]CustomPattern, error) {
-	return paginate(func(page int) ([]CustomPattern, int, error) {
-		patterns, resp, err := c.api.SecretScanning.ListCustomPatternsForEnterprise(ctx, seg(enterprise), &github.SecretScanningCustomPatternListOptions{
-			ListOptions: github.ListOptions{Page: page, PerPage: 100},
-		})
+	out := make([]CustomPattern, 0)
+	seen := map[string]bool{}
+	opts := &github.SecretScanningCustomPatternListOptions{}
+	for n := 0; n < maxPages; n++ {
+		patterns, resp, err := c.api.SecretScanning.ListCustomPatternsForEnterprise(ctx, seg(enterprise), opts)
 		if err != nil {
-			return nil, 0, callError(http.MethodGet, customPatternsPath(enterprise, 0), err)
+			return nil, callError(http.MethodGet, customPatternsPath(enterprise, 0), err)
 		}
-		// The SDK accepts an empty body as success; a list must be a JSON array.
-		if patterns == nil {
-			return nil, 0, fmt.Errorf("GitHub returned an empty custom pattern list")
+		if patterns == nil || resp == nil {
+			return nil, fmt.Errorf("GitHub returned an empty custom pattern list")
 		}
-		out := make([]CustomPattern, 0, len(patterns))
 		for _, p := range patterns {
 			if p == nil || p.ID <= 0 {
-				return nil, 0, fmt.Errorf("GitHub returned a custom pattern without its ID")
+				return nil, fmt.Errorf("GitHub returned a custom pattern without its ID")
 			}
 			out = append(out, *customPatternOf(p))
 		}
-		next, err := nextPage(resp, page)
-		return out, next, err
-	})
+		if resp.After == "" {
+			if resp.NextPage != 0 || resp.NextPageToken != "" || resp.Cursor != "" {
+				return nil, fmt.Errorf("GitHub returned an invalid custom pattern cursor")
+			}
+			return out, nil
+		}
+		if seen[resp.After] {
+			return nil, fmt.Errorf("GitHub returned a repeated custom pattern cursor")
+		}
+		seen[resp.After] = true
+		opts.After = resp.After
+	}
+	return nil, fmt.Errorf("too many custom pattern pages")
 }
 
 // GetCustomPattern reads one pattern from the list; the API has no GET by ID.

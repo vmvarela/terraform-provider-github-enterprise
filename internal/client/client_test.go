@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -110,7 +110,7 @@ func TestFindTeamFastPathAndForbidden(t *testing.T) {
 	})
 }
 
-// go-github v93 classifies a 403/429 with X-RateLimit-Remaining: 0 as
+// go-github classifies a 403/429 with X-RateLimit-Remaining: 0 as
 // *github.RateLimitError and a 403/429 whose documentation_url ends in
 // "#abuse-rate-limits" or "secondary-rate-limits" as
 // *github.AbuseRateLimitError (verified in the module source). These tests
@@ -323,11 +323,21 @@ func TestErrorsDoNotLeakResponseBodies(t *testing.T) {
 func TestRedirectDoesNotForwardToken(t *testing.T) {
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { t.Error("redirect was followed") }))
 	defer target.Close()
-	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
-	})
-	if _, err := c.Teams(context.Background(), "acme"); err == nil {
-		t.Fatal("accepted redirect")
+	for _, location := range []string{target.URL, "/redirect"} {
+		t.Run(location, func(t *testing.T) {
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/redirect" {
+					t.Error("same-origin redirect was followed")
+					return
+				}
+				http.Redirect(w, r, location, http.StatusTemporaryRedirect)
+			})
+			_, err := c.Teams(context.Background(), "acme")
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Status != http.StatusTemporaryRedirect {
+				t.Fatalf("err = %v, want redirect APIError", err)
+			}
+		})
 	}
 }
 func TestClientValidation(t *testing.T) {

@@ -91,14 +91,15 @@ func TestCustomPatternListPaginates(t *testing.T) {
 	pages := 0
 	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		pages++
-		if r.URL.Query().Get("per_page") != "100" {
-			t.Errorf("per_page = %q, want 100", r.URL.Query().Get("per_page"))
+		if r.URL.Query().Has("page") || r.URL.Query().Has("per_page") {
+			t.Errorf("unexpected numeric pagination: %s", r.URL.RawQuery)
 		}
-		if r.URL.Query().Get("page") == "2" {
+		if r.URL.Query().Get("after") == "a+b" {
 			fmt.Fprint(w, `[{"id":2,"name":"b","pattern":"p","slug":"b","state":"unpublished","custom_pattern_version":"v1"}]`)
 			return
 		}
-		w.Header().Set("Link", `<https://api.github.com/enterprises/e/secret-scanning/custom-patterns?page=2>; rel="next"`)
+		w.Header().Add("Link", `<https://api.github.com/enterprises/e/secret-scanning/custom-patterns?before=previous>; rel="prev"`)
+		w.Header().Add("Link", `<https://api.github.com/enterprises/e/secret-scanning/custom-patterns?after=a%2Bb>; rel="next"`)
 		fmt.Fprint(w, `[{"id":1,"name":"a","pattern":"p","slug":"a","state":"unpublished","custom_pattern_version":"v1"}]`)
 	})
 	got, err := c.ListCustomPatterns(context.Background(), "e")
@@ -115,5 +116,15 @@ func TestCustomPatternListPaginates(t *testing.T) {
 	}
 	if p, err := c.GetCustomPattern(context.Background(), "e", 9); err != nil || p != nil {
 		t.Fatalf("a missing pattern must be (nil, nil): %+v %v", p, err)
+	}
+}
+
+func TestCustomPatternListRejectsRepeatedCursor(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", `<https://api.github.com/enterprises/e/secret-scanning/custom-patterns?after=repeat>; rel="next"`)
+		fmt.Fprint(w, `[{"id":1}]`)
+	})
+	if got, err := c.ListCustomPatterns(context.Background(), "e"); err == nil || got != nil {
+		t.Fatalf("accepted repeated cursor: %+v %v", got, err)
 	}
 }
